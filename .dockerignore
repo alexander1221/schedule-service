@@ -4,6 +4,9 @@ wheels
 .git
 .github
 .env
+.env.*
+!.env.example
+media
 data
 output
 staticfiles

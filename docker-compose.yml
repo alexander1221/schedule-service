@@ -2,8 +2,15 @@
 # Настройки — в файле .env рядом (образец .env.example). Запуск: docker compose up -d --build
 # Подробно: docs/DEPLOY.md
 
+x-logging: &service-logging
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "3"
+
 services:
   db:
+    logging: *service-logging
     image: postgres:16-alpine
     restart: unless-stopped
     environment:
@@ -19,6 +26,7 @@ services:
       retries: 20
 
   web:
+    logging: *service-logging
     build:
       context: .
       args:
@@ -43,6 +51,7 @@ services:
   # Обработчик расчётов: забирает запуски «Построить расписание» из очереди в БД и считает.
   # Тот же образ, что web; миграции и статику делает web. Ядер решателю — SOLVER_MAX_WORKERS в .env.
   worker:
+    logging: *service-logging
     build:
       context: .
       args:
@@ -66,6 +75,7 @@ services:
     stop_grace_period: 30s
 
   caddy:
+    logging: *service-logging
     image: caddy:2
     restart: unless-stopped
     environment:

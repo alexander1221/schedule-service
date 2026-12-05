@@ -1,0 +1,30 @@
+2026-12-05 | Windows, локальная ветка ops/handover-checks, рабочий каталог schedule-service
+Проверки выполнялись под обычной учётной записью, без production-секретов.
+
+Выполнено
+  .venv\Scripts\python -m pytest -q tests --disable-warnings --maxfail=1
+  106 passed, 2 skipped, 1 warning. Без --slow. Проверено ядро расписания.
+
+  python -m unittest discover -s docs/deployment -p test_backup.py
+  4 passed. Проверены архивирование бинарного дампа, контрольные суммы и
+  обработка ошибок на заглушках Docker в отдельном временном каталоге.
+
+  С тестовым DB_PASSWORD в окружении:
+  docker compose -f docker-compose.yml -f deploy/compose.nginx.yml config --no-env-resolution --quiet
+  Compose 5.5.1 обработал профиль. В модели подтверждены лимиты json-file
+  10m × 3 для четырёх сервисов и привязка Caddy к 127.0.0.1.
+  Параметры рабочего .env в эту проверку не входят.
+
+Подготовлено к запуску в GitHub Actions
+  Сборка Dockerfile, запуск PostgreSQL, web, worker и прокси, проверка гостевой
+  формы входа в Chrome. Переход timetable 0007 → текущая схема на PostgreSQL.
+
+Не проверено в этом запуске
+  Docker Engine недоступен. Контейнеры не запускались.
+  Локальная попытка migrate на временной SQLite завершилась до миграций:
+  в окружении отсутствует django-ninja. Для чистого запуска используйте
+  requirements-dev-lock.txt и версии Python из CI.
+  Открыты проверки внешнего HTTPS, веб-тестов, миграций с рабочими данными,
+  полного цикла входа и расчёта на стенде, отката, восстановления БД и сервера,
+  мониторинга и перезагрузки. Ссылку на CI, SHA выпуска, дату фактического
+  испытания и результат следует добавить после каждого соответствующего запуска.

@@ -5,6 +5,35 @@ on:
   pull_request:
 
 jobs:
+  production-smoke:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      COMPOSE_FILE: docker-compose.yml:deploy/compose.nginx.yml
+      COMPOSE_PROJECT_NAME: schedule-ci
+    steps:
+      - uses: actions/checkout@v4
+      - name: Verify backup error handling with isolated fixtures
+        run: python3 -m unittest discover -s docs/deployment -p test_backup.py
+      - name: Start production image with disposable PostgreSQL
+        run: |
+          umask 077
+          echo "DB_PASSWORD=$(openssl rand -hex 32)" > .env
+          echo "DJANGO_SECRET_KEY=$(openssl rand -hex 48)" >> .env
+          echo "DJANGO_ALLOWED_HOSTS=127.0.0.1" >> .env
+          docker compose build web
+          docker compose up -d --no-build
+      - name: Wait for portal and check guest access in Chrome
+        run: |
+          url=http://127.0.0.1:18000
+          timeout 90 bash -c 'until curl --fail --silent --max-time 3 "$1/login/" -o /dev/null; do sleep 2; done' _ "$url"
+          timeout 30 google-chrome --headless --disable-gpu --dump-dom "$url/me/" > "$RUNNER_TEMP/portal.html"
+          grep -q 'type="email"' "$RUNNER_TEMP/portal.html"
+          grep -q 'name="csrfmiddlewaretoken"' "$RUNNER_TEMP/portal.html"
+      - name: Remove isolated CI stack
+        if: always()
+        run: docker compose down --volumes
+
   test:
     strategy:
       fail-fast: false
@@ -105,6 +134,11 @@ jobs:
         with:
           python-version: "3.13"
       - run: python -m pip install --require-hashes -r requirements-dev-lock.txt
+      - name: Upgrade previous timetable schema on disposable PostgreSQL
+        run: |
+          python manage.py migrate timetable 0007 --noinput
+          python manage.py migrate --noinput
+          python manage.py migrate --check
       - run: python -m pytest -q tests_web --junitxml=pytest-report.xml
       - name: Failed tests → annotations
         if: failure()
