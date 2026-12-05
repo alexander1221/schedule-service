@@ -27,7 +27,9 @@ jobs:
         run: |
           url=http://127.0.0.1:18000
           timeout 90 bash -c 'until curl --fail --silent --max-time 3 "$1/login/" -o /dev/null; do sleep 2; done' _ "$url"
-          timeout 30 google-chrome --headless --disable-gpu --dump-dom "$url/me/" > "$RUNNER_TEMP/portal.html"
+          timeout --kill-after=5s 120s google-chrome --headless --disable-gpu --disable-extensions \
+            --disable-background-networking --no-first-run --user-data-dir="$RUNNER_TEMP/chrome-profile" \
+            --dump-dom "$url/me/" > "$RUNNER_TEMP/portal.html"
           grep -q 'type="email"' "$RUNNER_TEMP/portal.html"
           grep -q 'name="csrfmiddlewaretoken"' "$RUNNER_TEMP/portal.html"
       - name: Remove isolated CI stack

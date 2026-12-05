@@ -126,11 +126,10 @@ def create_backup(root, project, destination, include_caddy=False):
                         digest = hashlib.file_digest(stream, "sha256").hexdigest()
                     hashes.append(f"{digest}  {path.relative_to(stage).as_posix()}")
             (stage / "SHA256SUMS.txt").write_text("\n".join(hashes) + "\n", encoding="utf-8")
-            with partial.open("xb") as stream:
-                with zipfile.ZipFile(stream, "w", zipfile.ZIP_DEFLATED) as archive:
-                    for path in sorted(stage.rglob("*")):
-                        if path.is_file():
-                            archive.write(path, path.relative_to(stage).as_posix())
+            with partial.open("xb") as stream, zipfile.ZipFile(stream, "w", zipfile.ZIP_DEFLATED) as archive:
+                for path in sorted(stage.rglob("*")):
+                    if path.is_file():
+                        archive.write(path, path.relative_to(stage).as_posix())
             with zipfile.ZipFile(partial) as archive:
                 if archive.testzip() is not None:
                     raise ValueError("ZIP integrity check failed")
