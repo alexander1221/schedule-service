@@ -1,0 +1,33 @@
+name: Package schedule image
+on:
+  push:
+    branches: [ops/package-3954dfa]
+    paths: [.github/workflows/package-image.yml]
+permissions:
+  contents: read
+jobs:
+  package:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: 3954dfa8dbdadc57cc20bc3b103f4e4c4c151ed6
+          persist-credentials: false
+      - name: Build and verify Linux image
+        run: |
+          docker build --platform linux/amd64 --label org.opencontainers.image.revision=3954dfa8dbdadc57cc20bc3b103f4e4c4c151ed6 -t schedule-service:3954dfa .
+          docker run --rm --entrypoint python -e DJANGO_DEBUG=1 schedule-service:3954dfa manage.py check
+      - name: Save and checksum
+        run: |
+          cd "$RUNNER_TEMP"
+          docker save schedule-service:3954dfa | gzip -1 > schedule-3954dfa.tar.gz
+          sha256sum schedule-3954dfa.tar.gz > SHA256SUMS
+      - uses: actions/upload-artifact@v4
+        with:
+          name: schedule-3954dfa-linux-amd64
+          path: |
+            ${{ runner.temp }}/schedule-3954dfa.tar.gz
+            ${{ runner.temp }}/SHA256SUMS
+          compression-level: 0
+          retention-days: 7
