@@ -1,5 +1,7 @@
 # Сервис автоматического составления расписания
 
+[Памятка сопровождающему](docs/deployment/HANDOVER.md) · [Проверки и выпуск](docs/deployment/CI_CD.md) · [Журнал проверок](docs/deployment/VERIFICATION_LOG.txt)
+
 Строит несколько лучших вариантов семестрового расписания колледжа по справочникам, учебной
 нагрузке и пожеланиям преподавателей (Google OR-Tools CP-SAT). Готовы все этапы плана — 1–8:
 - ядро: доменная модель, синтетика, быстрые проверки, решатель, аудитории, независимый
@@ -194,6 +196,7 @@ schedule_service/
 
 ## Дальше
 
+* Полное руководство для студентов: установка, Docker-проверки, копии, восстановление и передача — [docs/deployment/README.md](docs/deployment/README.md).
 * Ответы учебного отдела и что ещё открыто — [docs/OPEN_QUESTIONS.md](docs/OPEN_QUESTIONS.md).
 * Устройство решателя — [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 * Воспроизводимость и офлайн-установка — [REPRODUCIBILITY.md](REPRODUCIBILITY.md).

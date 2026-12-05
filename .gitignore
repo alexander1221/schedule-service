@@ -46,6 +46,8 @@ Thumbs.db
 
 # локальные настройки и секреты (почта, ключ)
 .env
+.env.*
+!.env.example
 backups/
 staticfiles/
 pytest-report.xml
