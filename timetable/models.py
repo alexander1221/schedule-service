@@ -110,8 +110,10 @@ class Semester(Timestamped):
         null=True,
         blank=True,
         default=2,
-        help_text="[уточнить] Мягко: штраф, если преподаватель приезжает ради меньшего числа пар. Пусто — не учитывать",
+        help_text="Учитываются пары на площадке. Пусто — не учитывать",
     )
+
+    teacher_min_per_day_hard = models.BooleanField("жёсткий минимум пар в день приезда", default=False)
 
     class Meta:
         verbose_name = "семестр"

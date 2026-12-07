@@ -156,6 +156,7 @@ def build_problem(sem: m.Semester) -> d.Problem:
         teacher_max_per_day=sem.teacher_max_per_day,
         teacher_max_per_day_hard=sem.teacher_max_per_day_hard,
         teacher_min_per_day=sem.teacher_min_per_day,
+        teacher_min_per_day_hard=sem.teacher_min_per_day_hard,
         hours_per_pair=sem.hours_per_pair,
         check_capacity=sem.check_capacity,
     )
@@ -270,6 +271,7 @@ def import_problem(p: d.Problem, semester_name: str) -> tuple[m.Semester, IdMap]
         teacher_max_per_day=p.policy.teacher_max_per_day,
         teacher_max_per_day_hard=p.policy.teacher_max_per_day_hard,
         teacher_min_per_day=p.policy.teacher_min_per_day,
+        teacher_min_per_day_hard=p.policy.teacher_min_per_day_hard,
         hours_per_pair=p.policy.hours_per_pair,
         check_capacity=p.policy.check_capacity,
     )

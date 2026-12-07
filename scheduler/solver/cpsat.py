@@ -464,6 +464,9 @@ class _Builder:
             limit, hard = p.teacher_limit(t)
             t_min = p.policy.teacher_min_per_day
             lit = self._assume(f"tlim:{t}", f"лимит {limit} пар в день у {p.teacher_by_id[t].name}") if hard else None
+            min_lit = None
+            if p.policy.teacher_min_per_day_hard and t_min and t_min > 1:
+                min_lit = self._assume(f"tmin:{t}", f"минимум {t_min} пар в день приезда у {p.teacher_by_id[t].name}")
             for k in CYCLE_WEEKS:
                 for d in p.grid.days:
                     occ: list[Expr] = []
@@ -489,9 +492,11 @@ class _Builder:
                     # приезд ради одной пары: на площадке 0 < пар < минимума
                     if t_min is not None and t_min > 1 and onsite:
                         came = self._or(f"tcame[{t},{d},{k.value}]", onsite, exact=False)
-                        self.crit[Crit.TEACHER_MIN_DAY].append(
-                            self._pos(f"tmin[{t},{d},{k.value}]", t_min * came - sum(onsite), t_min)
-                        )
+                        deficit = t_min * came - sum(onsite)
+                        if p.policy.teacher_min_per_day_hard:
+                            self._add(m.add(deficit <= 0), min_lit)
+                        else:
+                            self.crit[Crit.TEACHER_MIN_DAY].append(self._pos(f"tmin[{t},{d},{k.value}]", deficit, t_min))
 
     def _gaps(self, crit: Crit, key: str, busy: list[Expr]) -> None:
         """Окна: свободные пары между первой и последней занятой (нижние границы)."""

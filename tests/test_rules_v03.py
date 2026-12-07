@@ -222,3 +222,15 @@ def test_solver_groups_teacher_pairs_into_one_day():
     by = res.variants[0].schedule.by_item()
     assert by["a"][0].slot_id.split("-")[0] == by["b"][0].slot_id.split("-")[0]
     assert res.variants[0].breakdown[Crit.TEACHER_MIN_DAY] == 0
+
+
+def test_hard_teacher_visit_minimum():
+    p = tiny()
+    p.policy.teacher_min_per_day_hard = True
+    add_item(p, "a")
+    assert "teacher_min_day" in codes(p, [A("a", B, "1-1", "r1")])
+    assert not solve(p).variants
+
+    add_item(p, "b", disc="d2")
+    assert "teacher_min_day" not in codes(p, [A("a", B, "1-1", "r1"), A("b", B, "1-2", "r1")])
+    assert solve(p).variants

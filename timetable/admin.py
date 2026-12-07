@@ -177,6 +177,7 @@ class SemesterAdmin(admin.ModelAdmin):
                     "teacher_max_per_day",
                     "teacher_max_per_day_hard",
                     "teacher_min_per_day",
+                    "teacher_min_per_day_hard",
                     "hours_per_pair",
                     "check_capacity",
                 )

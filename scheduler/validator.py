@@ -486,7 +486,11 @@ def validate(
                 if t_min is not None and t_min > 1:
                     onsite = sum(1 for s in ds if (t.id, k, s.id) in t_onsite)
                     if 0 < onsite < t_min:
-                        add(Crit.TEACHER_MIN_DAY, t_min - onsite, f"Приезжает ради {onsite} пар(ы): {where}")
+                        message = f"Приезжает ради {onsite} пар(ы) при минимуме {t_min}: {where}"
+                        if p.policy.teacher_min_per_day_hard:
+                            hard(Violation("teacher_min_day", message))
+                        else:
+                            add(Crit.TEACHER_MIN_DAY, t_min - onsite, message)
 
     # объединения
     for mid in sorted(used_merges):
