@@ -15,7 +15,7 @@ from django import forms
 from django.utils.html import format_html, format_html_join
 from django.utils.safestring import SafeString, mark_safe
 
-from scheduler.domain import DAY_NAMES
+from scheduler.domain import DAY_NAMES, PREF_ONLINE_ONLY
 
 SCALE = [
     (-2, "−2 не могу"),
@@ -24,7 +24,7 @@ SCALE = [
     (1, "+1 удобно"),
     (2, "+2 очень хочу"),
 ]
-COLORS = {-2: "#e5534b", -1: "#f0a35e", 0: "transparent", 1: "#a6d96a", 2: "#3fa34d"}
+COLORS = {PREF_ONLINE_ONLY: "#80c6e8", -2: "#e5534b", -1: "#f0a35e", 0: "transparent", 1: "#a6d96a", 2: "#3fa34d"}
 
 _STYLE = """
 <style>
@@ -54,12 +54,14 @@ class PrefGridWidget(forms.Widget):
         attrs: dict[str, Any] | None = None,
         pair_labels: dict[int, str] | None = None,
         disabled: bool = False,
+        teacher: bool = False,
     ):
         super().__init__(attrs)
         self.days = days or [1, 2, 3, 4, 5]
         self.pairs = pairs or [1, 2, 3, 4, 5, 6, 7]
         self.pair_labels = pair_labels or {}  # «1 · 09:30–11:00» вместо «1» (страница преподавателя)
         self.disabled = disabled
+        self.scale = [*SCALE, (PREF_ONLINE_ONLY, "Онлайн — только онлайн")] if teacher else SCALE
 
     def format_value(self, value: Any) -> dict[str, int]:
         if isinstance(value, str):
@@ -83,7 +85,7 @@ class PrefGridWidget(forms.Widget):
                 opts = format_html_join(
                     "",
                     '<option value="{}"{}>{}</option>',
-                    ((v, mark_safe(" selected") if v == cur else "", label.split(" ")[0]) for v, label in SCALE),
+                    ((v, mark_safe(" selected") if v == cur else "", label.split(" ")[0]) for v, label in self.scale),
                 )
                 cells.append(
                     format_html(
@@ -98,7 +100,7 @@ class PrefGridWidget(forms.Widget):
         legend = format_html_join(
             "",
             '<span style="background:{};color:{}">{}</span>',
-            ((COLORS[v], "#111" if v else "inherit", label) for v, label in SCALE),
+            ((COLORS[v], "#111" if v else "inherit", label) for v, label in self.scale),
         )
         extra = [k for k in vals if k not in {f"{d}-{p}" for d in self.days for p in self.pairs}]
         hidden = ""

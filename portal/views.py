@@ -24,11 +24,11 @@ from django.views.decorators.http import require_POST
 from accounts import codes
 from scheduler.domain import Week
 from timetable import models as m
-from timetable.models import validate_pref_grid
+from timetable.models import validate_teacher_pref_grid
 from timetable.services import calendar as cal
 from timetable.services import views as sv
 from timetable.services.variants import load_variant
-from timetable.widgets import COLORS, SCALE, PrefGridWidget
+from timetable.widgets import COLORS, PrefGridWidget
 
 SESSION_EMAIL = "login_email"
 
@@ -118,12 +118,12 @@ def me(request: HttpRequest) -> HttpResponse:
         if not editable:
             messages.error(request, "Срок сдачи пожеланий прошёл — изменения не приняты. Напишите диспетчеру.")
             return redirect(f"{request.path}?semester={sem.pk}")
-        grid = PrefGridWidget(days, pairs).value_from_datadict(request.POST, None, "prefs")
+        grid = PrefGridWidget(days, pairs, teacher=True).value_from_datadict(request.POST, None, "prefs")
         allowed = {f"{d}-{p}" for d in days for p in pairs}
         grid = {k: v for k, v in grid.items() if k in allowed}
         grid.update({k: v for k, v in (av.prefs or {}).items() if k not in allowed})  # вне сетки — как было
         try:
-            validate_pref_grid(grid)
+            validate_teacher_pref_grid(grid)
         except ValidationError as e:
             messages.error(request, "; ".join(e.messages))
         else:
@@ -131,8 +131,8 @@ def me(request: HttpRequest) -> HttpResponse:
             av.save(update_fields=["prefs", "submitted_at"])
             messages.success(request, "Пожелания сохранены. Их можно менять до срока сдачи.")
             return redirect(f"{request.path}?semester={sem.pk}")
-    widget = PrefGridWidget(days, pairs, pair_labels=times, disabled=not editable)
-    counts = {v: sum(1 for x in (av.prefs or {}).values() if x == v) for v, _ in SCALE if v}
+    widget = PrefGridWidget(days, pairs, teacher=True, pair_labels=times, disabled=not editable)
+    counts = {v: sum(1 for x in (av.prefs or {}).values() if x == v) for v, _ in widget.scale if v}
     ctx: dict[str, Any] = {
         "teacher": teacher,
         "semesters": sems,
@@ -140,7 +140,7 @@ def me(request: HttpRequest) -> HttpResponse:
         "av": av,
         "editable": editable,
         "grid_html": widget.render("prefs", av.prefs or {}),
-        "counts": [(label, COLORS[v], counts[v]) for v, label in SCALE if v],
+        "counts": [(label, COLORS[v], counts[v]) for v, label in widget.scale if v],
         "items": _items(teacher, sem),
         "calendar_url": (
             request.build_absolute_uri(reverse("calendar_by_token", args=[teacher.calendar_token]))

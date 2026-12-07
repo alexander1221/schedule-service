@@ -101,7 +101,7 @@ def precheck(p: Problem) -> list[Finding]:
         if len(allowed[it.id]) < need_slots:
             err(
                 "item_slots",
-                f"{name}: нужно {need_slots} разных слотов, а без запретов «не могу» доступно {len(allowed[it.id])}",
+                f"{name}: нужно {need_slots} разных слотов, с учётом ограничений доступно {len(allowed[it.id])}",
             )
         if it.is_alt_week:
             if it.pairs_per_cycle % 2:
@@ -196,6 +196,7 @@ def precheck(p: Problem) -> list[Finding]:
 
     # ---------------------------------------------------- преподаватели
     load_t: dict[str, int] = defaultdict(int)
+    onsite_load: dict[str, int] = defaultdict(int)
     counted_merge: set[str] = set()
     for it in items:
         m = p.merge_of_item.get(it.id)
@@ -205,14 +206,19 @@ def precheck(p: Problem) -> list[Finding]:
             counted_merge.add(m.id)
         for t in it.teacher_ids:
             load_t[t] += it.pairs_per_cycle
+            if it.format is Format.IN_PERSON:
+                onsite_load[t] += it.pairs_per_cycle
     for t in p.teachers:
         load = load_t.get(t.id, 0)
         if not load:
             continue
         limit, hard = p.teacher_limit(t.id)
         free_by_day: dict[int, int] = defaultdict(int)
+        onsite_by_day: dict[int, int] = defaultdict(int)
         for s in slots:
-            if t.prefs.get(s.id, 0) > PREF_FORBIDDEN:
+            if p.teacher_available(t.id, s.id, Format.IN_PERSON):
+                onsite_by_day[s.day] += 1
+            if p.teacher_available(t.id, s.id, Format.ONLINE):
                 free_by_day[s.day] += 1
         avail = sum(free_by_day.values())
         cap = sum(min(v, limit) if (hard and limit is not None) else v for v in free_by_day.values())
@@ -222,7 +228,13 @@ def precheck(p: Problem) -> list[Finding]:
                 "teacher_capacity",
                 f"У {t.name} {load} пар за двухнедельный цикл, а доступных слотов {2 * cap} (по {cap} в неделю{extra})",
             )
-        elif load > 2 * avail - 2 and avail:
+        onsite_cap = sum(min(v, limit) if hard and limit is not None else v for v in onsite_by_day.values())
+        if onsite_cap < cap and onsite_load[t.id] > 2 * onsite_cap:
+            err(
+                "teacher_onsite_capacity",
+                f"У {t.name} очных пар за цикл: {onsite_load[t.id]}, доступно: {2 * onsite_cap}",
+            )
+        elif load <= 2 * cap and load > 2 * avail - 2 and avail:
             warn(
                 "teacher_tight",
                 f"У {t.name} почти не осталось свободы: {load} пар за цикл на {2 * avail} доступных слотов",
@@ -305,7 +317,7 @@ def precheck(p: Problem) -> list[Finding]:
                 + ("" if it.may_end_early else " — если занятие можно закончить раньше, отметьте это у него"),
             )
         elif slot not in allowed[it.id]:
-            err("pin_forbidden", f"Закрепление {name} → {where}: в этом слоте у участников «не могу»")
+            err("pin_forbidden", f"Закрепление {name} → {where}: слот недоступен для этого занятия")
         key = (pin.item_id, pin.week, pin.slot_id)
         if key in seen_pin:
             err("pin_dup", f"Закрепление {name} → {where} указано дважды")

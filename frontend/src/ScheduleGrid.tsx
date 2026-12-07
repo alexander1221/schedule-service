@@ -11,6 +11,7 @@ interface Picked {
 }
 
 export const PREF_LABEL: Record<number, string> = {
+  [-3]: "только онлайн",
   [-2]: "нельзя",
   [-1]: "нежелательно",
   0: "всё равно",
@@ -104,9 +105,9 @@ export function ScheduleGrid({ grid, days, shown, readOnly, bad, badItems, prefs
                         onClick={(e) => e.stopPropagation()}
                         onChange={(e) => onPref?.(id, Number(e.target.value))}
                       >
-                        {[2, 1, 0, -1, -2].map((v) => (
+                        {[2, 1, 0, -1, -2, -3].map((v) => (
                           <option key={v} value={v}>
-                            {v > 0 ? `+${v}` : v} {PREF_LABEL[v]}
+                            {v === -3 ? PREF_LABEL[v] : `${v > 0 ? "+" : ""}${v} ${PREF_LABEL[v]}`}
                           </option>
                         ))}
                       </select>

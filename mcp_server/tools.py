@@ -16,7 +16,7 @@ from .client import ApiClient, ApiError
 
 DAYS = {1: "Пн", 2: "Вт", 3: "Ср", 4: "Чт", 5: "Пт", 6: "Сб"}
 WEEKS = {"odd": "нечётная неделя", "even": "чётная неделя", "both": "каждую неделю"}
-PREF = {-2: "нельзя", -1: "нежелательно", 0: "всё равно", 1: "удобно", 2: "очень удобно"}
+PREF = {-3: "только онлайн", -2: "нельзя", -1: "нежелательно", 0: "всё равно", 1: "удобно", 2: "очень удобно"}
 Who = Literal["group", "teacher", "room"]
 Week = Literal["odd", "even"]
 AnyWeek = Literal["both", "odd", "even"]
@@ -100,7 +100,7 @@ def make_tools(api: ApiClient) -> list[ToolSpec]:
         return "\n".join(lines)
 
     def teacher_wishes(semester_id: int, teacher_id: int) -> str:
-        """Пожелания преподавателя по времени на семестр: шкала −2 (нельзя) … +2 (очень удобно)."""
+        """Доступность преподавателя: −3 только онлайн, −2 нельзя, −1…+2 предпочтения."""
         p = api.get(f"/semesters/{semester_id}/teachers/{teacher_id}/prefs")
         marked = sorted(p["prefs"].items(), key=lambda kv: tuple(int(x) for x in kv[0].split("-")))
         head = f"{p['teacher']['name']}, семестр {semester_id}. Не указано — «всё равно»."
@@ -111,11 +111,11 @@ def make_tools(api: ApiClient) -> list[ToolSpec]:
 
     def set_teacher_wish(semester_id: int, teacher_id: int, day: int, pair: int, value: int) -> str:
         """Записать пожелание преподавателя на один слот. day: 1=Пн … 6=Сб; pair: номер пары;
-        value: −2 нельзя, −1 нежелательно, 0 всё равно, 1 удобно, 2 очень удобно.
+        value: −3 только онлайн, −2 нельзя, −1 нежелательно, 0 всё равно, 1 удобно, 2 очень удобно.
         Решатель учтёт это при следующем расчёте (−2 — жёсткий запрет)."""
         _check_slot(day, pair)
         if value not in PREF:
-            raise ApiError("value: нужно число от −2 до 2.")
+            raise ApiError("value: нужно число от −3 до 2.")
         p = api.patch(f"/semesters/{semester_id}/teachers/{teacher_id}/prefs", {"set": {f"{day}-{pair}": value}})
         return f"Записано: {p['teacher']['name']}, {_slot(day, pair)} — {value:+d} ({PREF[value]})."
 

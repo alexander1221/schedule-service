@@ -37,6 +37,18 @@ def test_places_all_and_avoids_forbidden():
     assert slots_of(res, "i1") == [("1-7", "both")]
 
 
+def test_online_only_slot_allows_remote_lesson_and_rejects_classroom():
+    p = tiny()
+    p.teachers[0].prefs = {s.id: -3 for s in p.slots}
+    add_item(p, "online", online=True)
+    assert solve(p).variants
+    onsite = add_item(p, "onsite")
+    assert not p.allowed_slots(onsite)
+    assert any(v.code == "teacher_onsite_capacity" for v in precheck(p))
+    result = validate(p, Schedule([A("onsite", Week.BOTH, "1-1", "r1")]))
+    assert any(v.code == "teacher_forbidden" for v in result.hard)
+
+
 def test_two_blinking_pairs_share_one_slot():
     p = tiny(n_groups=2)
     p.teachers[0].prefs.update({f"1-{i}": -2 for i in range(2, 8)})  # у преподавателя только 1-я пара

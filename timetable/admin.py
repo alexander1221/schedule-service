@@ -61,7 +61,7 @@ class PrefGridMixin:
                     required=False,
                     label=old.label,
                     help_text=old.help_text,
-                    widget=PrefGridWidget(days, pairs),
+                    widget=PrefGridWidget(days, pairs, teacher=form._meta.model is m.TeacherAvailability),
                     initial=dict,
                 )
         return form

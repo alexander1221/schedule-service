@@ -283,8 +283,9 @@ def validate(
         if c > 1:
             msg = f"{tn}: {c} занятия в {_sl(p, sid)} ({WEEK_RU[k]})"
             hard(Violation("teacher_conflict", msg, sid, k.value, tuple(t_items[(t, k, sid)])))
-        if p.teacher_pref(t, sid) <= PREF_FORBIDDEN:
-            msg = f"{tn} поставлен в {_sl(p, sid)}, где отмечено «не могу»"
+        if any(not p.teacher_available(t, sid, p.item_by_id[i].format) for i in t_items[(t, k, sid)]):
+            reason = "не могу" if p.teacher_pref(t, sid) == PREF_FORBIDDEN else "только онлайн"
+            msg = f"{tn} поставлен в {_sl(p, sid)}, где отмечено «{reason}»"
             hard(Violation("teacher_forbidden", msg, sid, k.value, tuple(t_items[(t, k, sid)])))
 
     # ------------------------------------------------ группы и подгруппы (по «клеткам»)

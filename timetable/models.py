@@ -22,7 +22,7 @@ from django.core.exceptions import ValidationError
 from django.core.validators import MaxValueValidator, MinValueValidator
 from django.db import models
 
-from scheduler.domain import DAY_NAMES, DEFAULT_PAIRS
+from scheduler.domain import DAY_NAMES, DEFAULT_PAIRS, PREF_ONLINE_ONLY
 
 
 def default_pref_grid() -> dict[str, int]:
@@ -30,6 +30,14 @@ def default_pref_grid() -> dict[str, int]:
 
 
 def validate_pref_grid(value: Any) -> None:
+    _validate_pref_grid(value, -2)
+
+
+def validate_teacher_pref_grid(value: Any) -> None:
+    _validate_pref_grid(value, PREF_ONLINE_ONLY)
+
+
+def _validate_pref_grid(value: Any, minimum: int) -> None:
     """Сетка предпочтений: {"<день>-<пара>": -2..2}."""
     if not isinstance(value, dict):
         raise ValidationError("Сетка предпочтений должна быть словарём «слот → значение»")
@@ -37,8 +45,8 @@ def validate_pref_grid(value: Any) -> None:
         parts = str(k).split("-")
         if len(parts) != 2 or not all(p.isdigit() for p in parts) or not 1 <= int(parts[0]) <= 6:
             raise ValidationError(f"Неверный слот «{k}»: ожидается «день-пара», день 1–6")
-        if not isinstance(v, int) or not -2 <= v <= 2:
-            raise ValidationError(f"Слот {k}: значение {v!r} вне шкалы −2…+2")
+        if not isinstance(v, int) or not minimum <= v <= 2:
+            raise ValidationError(f"Слот {k}: значение {v!r} вне диапазона {minimum}…2")
 
 
 class Week(models.TextChoices):
@@ -335,7 +343,9 @@ class TeacherAvailability(models.Model):
     semester = models.ForeignKey(
         Semester, on_delete=models.CASCADE, related_name="availability", verbose_name="семестр"
     )
-    prefs = models.JSONField("сетка −2…+2", default=default_pref_grid, blank=True, validators=[validate_pref_grid])
+    prefs = models.JSONField(
+        "Доступность по парам", default=default_pref_grid, blank=True, validators=[validate_teacher_pref_grid]
+    )
     submitted_at = models.DateTimeField("заполнено", null=True, blank=True)
 
     class Meta:

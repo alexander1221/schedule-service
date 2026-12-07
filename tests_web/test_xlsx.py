@@ -27,6 +27,17 @@ def _col(ws, key):
     return next(c.column for c in ws[1] if c.value == title)
 
 
+def test_teacher_online_availability_round_trip(synthetic):
+    semester = synthetic[0]
+    workbook = _wb(export_references(semester))
+    grid = workbook["Доступность"]
+    grid.cell(2, 3).value = "онлайн"
+    result = import_references(semester, _save(workbook), dry_run=False)
+    assert result.ok, result.errors
+    output = _wb(export_references(semester))
+    assert output["Доступность"].cell(2, 3).value == "онлайн"
+
+
 def test_workload_export_import_is_noop(synthetic):
     sem = synthetic[0]
     data = export_workload(sem)
