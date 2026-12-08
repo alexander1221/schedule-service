@@ -501,7 +501,12 @@ def variant_entities(request: HttpRequest, variant_id: int, by: str = "group") -
     "/variants/{variant_id}/grid", response=s.GridOut, summary="Сетка: расписание группы / преподавателя / аудитории"
 )
 def variant_grid(
-    request: HttpRequest, variant_id: int, key: str, by: str = "group", week: str = "odd", week_number: int | None = None
+    request: HttpRequest,
+    variant_id: int,
+    key: str,
+    by: str = "group",
+    week: str = "odd",
+    week_number: int | None = None,
 ) -> s.GridOut:
     require(request, "timetable.view_schedulevariant")
     if by not in sv.BY_CHOICES or week not in ("odd", "even"):
