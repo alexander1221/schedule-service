@@ -219,6 +219,7 @@ class ApprovedVariantMigrationTests(TransactionTestCase):
         before = [("timetable", "0007_v080_solve_run")]
         after = [("timetable", "0008_v0140_unique_approved_variant")]
         executor = MigrationExecutor(connection)
+        latest = executor.loader.graph.leaf_nodes()
         try:
             executor.migrate(before)
             apps = executor.loader.project_state(before).apps
@@ -232,4 +233,4 @@ class ApprovedVariantMigrationTests(TransactionTestCase):
             self.assertEqual(m.ScheduleVariant.objects.get(pk=new.pk).status, "approved")
             self.assertEqual(m.ScheduleVariant.objects.count(), 2)
         finally:
-            MigrationExecutor(connection).migrate(after)
+            MigrationExecutor(connection).migrate(latest)

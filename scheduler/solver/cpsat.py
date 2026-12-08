@@ -496,7 +496,8 @@ class _Builder:
                         if p.policy.teacher_min_per_day_hard:
                             self._add(m.add(deficit <= 0), min_lit)
                         else:
-                            self.crit[Crit.TEACHER_MIN_DAY].append(self._pos(f"tmin[{t},{d},{k.value}]", deficit, t_min))
+                            penalty = self._pos(f"tmin[{t},{d},{k.value}]", deficit, t_min)
+                            self.crit[Crit.TEACHER_MIN_DAY].append(penalty)
 
     def _gaps(self, crit: Crit, key: str, busy: list[Expr]) -> None:
         """Окна: свободные пары между первой и последней занятой (нижние границы)."""
