@@ -393,9 +393,7 @@ class _Builder:
                         m.add(sum(terms) <= 1)
                     u.o[(s.id, k)] = sum(terms) if len(terms) > 1 else terms[0]
                     if any(
-                        not p.period_allows(t, s.id, p.teaching_weeks(it), k)
-                        for it in u.items
-                        for t in it.teacher_ids
+                        not p.period_allows(t, s.id, p.teaching_weeks(it), k) for it in u.items for t in it.teacher_ids
                     ):
                         m.add(u.o[(s.id, k)] == 0)
             # количество вхождений (с учётом альтернативы «объединено / раздельно»)
