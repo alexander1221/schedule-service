@@ -21,7 +21,7 @@ from django.db import transaction
 from openpyxl import Workbook, load_workbook
 from openpyxl.worksheet.worksheet import Worksheet
 
-from scheduler.domain import DAY_NAMES
+from scheduler.domain import DAY_NAMES, PREF_ONLINE_ONLY
 
 from .. import models as m
 from .common import (
@@ -149,7 +149,8 @@ def export_references(sem: m.Semester | None) -> bytes:
         avail = {a.teacher_id: a.prefs for a in sem.availability.all()}
         for t in m.Teacher.objects.filter(active=True).order_by("name"):
             prefs = avail.get(t.pk) or {}
-            ws.append([t.name, t.email or "", *[prefs.get(sid, 0) or None for _, sid in slots]])
+            values = [prefs.get(sid, 0) for _, sid in slots]
+            ws.append([t.name, t.email or "", *["онлайн" if v == PREF_ONLINE_ONLY else v or None for v in values]])
         finish_sheet(ws)
 
         ws = wb.create_sheet(T_ROOM_BUSY)
@@ -567,7 +568,11 @@ def _availability(sem: m.Semester, ws: Worksheet, rep: ImportReport) -> None:
             if sid not in cols:
                 continue
             try:
-                v = parse_int(g(sid), lo=-2, hi=2)
+                raw = g(sid)
+                if norm(cell_str(raw)) in {"онлайн", "только онлайн"}:
+                    v = PREF_ONLINE_ONLY
+                else:
+                    v = parse_int(raw, lo=PREF_ONLINE_ONLY, hi=2)
             except ValueError as e:
                 rep.errors.append(RowError(ws.title, rown, title, str(e)))
                 bad = True

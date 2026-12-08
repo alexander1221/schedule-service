@@ -283,8 +283,9 @@ def validate(
         if c > 1:
             msg = f"{tn}: {c} занятия в {_sl(p, sid)} ({WEEK_RU[k]})"
             hard(Violation("teacher_conflict", msg, sid, k.value, tuple(t_items[(t, k, sid)])))
-        if p.teacher_pref(t, sid) <= PREF_FORBIDDEN:
-            msg = f"{tn} поставлен в {_sl(p, sid)}, где отмечено «не могу»"
+        if any(not p.teacher_available(t, sid, p.item_by_id[i].format) for i in t_items[(t, k, sid)]):
+            reason = "не могу" if p.teacher_pref(t, sid) == PREF_FORBIDDEN else "только онлайн"
+            msg = f"{tn} поставлен в {_sl(p, sid)}, где отмечено «{reason}»"
             hard(Violation("teacher_forbidden", msg, sid, k.value, tuple(t_items[(t, k, sid)])))
 
     # ------------------------------------------------ группы и подгруппы (по «клеткам»)
@@ -486,7 +487,11 @@ def validate(
                 if t_min is not None and t_min > 1:
                     onsite = sum(1 for s in ds if (t.id, k, s.id) in t_onsite)
                     if 0 < onsite < t_min:
-                        add(Crit.TEACHER_MIN_DAY, t_min - onsite, f"Приезжает ради {onsite} пар(ы): {where}")
+                        message = f"Приезжает ради {onsite} пар(ы) при минимуме {t_min}: {where}"
+                        if p.policy.teacher_min_per_day_hard:
+                            hard(Violation("teacher_min_day", message))
+                        else:
+                            add(Crit.TEACHER_MIN_DAY, t_min - onsite, message)
 
     # объединения
     for mid in sorted(used_merges):

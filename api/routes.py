@@ -21,7 +21,7 @@ from scheduler import __version__
 from scheduler.compare import diff_schedules
 from scheduler.criteria import LABELS
 from scheduler.criteria import Crit as CritEnum
-from scheduler.domain import Assignment, Schedule, Week
+from scheduler.domain import PREF_ONLINE_ONLY, Assignment, Schedule, Week
 from scheduler.precheck import precheck
 from scheduler.validator import Report, validate
 from timetable import models as m
@@ -190,9 +190,9 @@ def teacher_prefs_patch(request: HttpRequest, sem_id: int, teacher_id: int, body
     bad = [k for k in [*body.set, *body.reset] if k not in valid]
     if bad:
         raise HttpError(400, f"Нет таких слотов в сетке семестра: {', '.join(bad)} (формат «день-пара», день 1–6)")
-    bad_v = [f"{k}={v}" for k, v in body.set.items() if not -2 <= v <= 2]
+    bad_v = [f"{k}={v}" for k, v in body.set.items() if not PREF_ONLINE_ONLY <= v <= 2]
     if bad_v:
-        raise HttpError(400, f"Значения вне шкалы −2…+2: {', '.join(bad_v)}")
+        raise HttpError(400, f"Допустимы −2…+2 и −3 (только онлайн): {', '.join(bad_v)}")
     with transaction.atomic():
         av, _ = m.TeacherAvailability.objects.select_for_update().get_or_create(semester=sem, teacher=t)
         prefs = dict(av.prefs or {})

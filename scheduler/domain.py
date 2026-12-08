@@ -74,6 +74,7 @@ class Level(StrEnum):
 
 PREF_MIN, PREF_MAX = -2, 2
 PREF_FORBIDDEN = -2
+PREF_ONLINE_ONLY = -3
 
 DAY_NAMES = {1: "Пн", 2: "Вт", 3: "Ср", 4: "Чт", 5: "Пт", 6: "Сб"}
 
@@ -388,7 +389,7 @@ class Policy:
     #: [уточнить] Лимит пар в день для преподавателя по умолчанию.
     teacher_max_per_day: int | None = 5
     teacher_max_per_day_hard: bool = False
-    #: [уточнить] Минимум пар в день, когда преподаватель приезжает (мягко): чтобы не
+    #: [уточнить] Минимум пар в день, когда преподаватель приезжает: чтобы не
     #: ездить ради одной пары. None — критерий выключен. Онлайн-пары из дома не считаются.
     teacher_min_per_day: int | None = 2
     #: Академических часов в одной паре — для отчёта «часы к табелю».
@@ -397,6 +398,7 @@ class Policy:
     #: групп и места в аудиториях не мешают ни расстановке, ни потокам (посещаемость не
     #: 100%); при выборе аудитории размер остаётся лишь мягким ориентиром «по росту».
     check_capacity: bool = True
+    teacher_min_per_day_hard: bool = False
 
 
 # ---------------------------------------------------------------- задача
@@ -625,19 +627,20 @@ class Problem:
     def is_heavy(self, item: WorkloadItem) -> bool:
         return self.discipline_by_id[item.discipline_id].difficulty >= self.policy.heavy_threshold
 
+    def teacher_available(self, teacher_id: str, sid: str, fmt: Format) -> bool:
+        value = self.teacher_pref(teacher_id, sid)
+        return value > PREF_FORBIDDEN or (value == PREF_ONLINE_ONLY and fmt is Format.ONLINE)
+
     def allowed_slots(self, item: WorkloadItem) -> list[Slot]:
-        """Слоты без жёсткого запрета (-2) у преподавателей и групп-участников."""
+        """Слоты, допустимые по формату, доступности участников и аудиторий."""
         groups = self.item_groups(item)
         block = self.block_of_item.get(item.id)
-        teachers = set(item.teacher_ids)
-        if block is not None:  # блок стоит целиком: учитываем всех его преподавателей
-            for iid in block.item_ids:
-                teachers |= set(self.item_by_id[iid].teacher_ids)
         room_items = [self.item_by_id[i] for i in block.item_ids] if block is not None else [item]
+        requirements = {(t, it.format) for it in room_items for t in it.teacher_ids}
         eligible = [(it.may_end_early, self.eligible_rooms([it])) for it in room_items if it.needs_room]
         out = []
         for s in self.slots:
-            if any(self.teacher_pref(t, s.id) <= PREF_FORBIDDEN for t in teachers):
+            if any(not self.teacher_available(t, s.id, fmt) for t, fmt in requirements):
                 continue
             if any(self.group_pref(g, s.id) <= PREF_FORBIDDEN for g in groups):
                 continue
