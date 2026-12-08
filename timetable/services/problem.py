@@ -32,7 +32,9 @@ def _grid(sem: m.Semester) -> d.TimeGrid:
 def build_problem(sem: m.Semester) -> d.Problem:
     """Собрать задачу расписания из семестра. Запросов к БД — константа, не O(строк)."""
     grid = _grid(sem)
-    semester = d.Semester(name=sem.name, start_date=sem.start_date, first_week=d.Week(sem.first_week), grid=grid)
+    semester = d.Semester(
+        name=sem.name, start_date=sem.start_date, first_week=d.Week(sem.first_week), grid=grid, end_date=sem.end_date
+    )
 
     courses = [
         d.Course(
@@ -95,10 +97,20 @@ def build_problem(sem: m.Semester) -> d.Problem:
                 teacher_in_room=it.teacher_in_room,
                 required_equipment=sorted(e.code for e in it.required_equipment.all()),
                 may_end_early=it.may_end_early,
+                teaching_weeks=it.teaching_weeks,
             )
         )
 
     avail = {a.teacher_id: a.prefs for a in m.TeacherAvailability.objects.filter(semester=sem)}
+    free_from: dict[int, dict[str, int]] = {}
+    preferred_free_from: dict[int, dict[str, int]] = {}
+    for rule in m.TeacherFreePeriod.objects.filter(availability__semester=sem).select_related("availability"):
+        boundaries = free_from if rule.required else preferred_free_from
+        bounds = boundaries.setdefault(rule.availability.teacher_id, {})
+        pairs = [rule.pair] if rule.pair else [pt.number for pt in semester.grid.pairs]
+        for pair in pairs:
+            sid = d.slot_id(rule.day, pair)
+            bounds[sid] = min(bounds.get(sid, rule.from_week), rule.from_week)
     blocked = {a.room_id: a.blocked for a in m.RoomAvailability.objects.filter(semester=sem)}
     teachers = [
         d.Teacher(
@@ -109,6 +121,8 @@ def build_problem(sem: m.Semester) -> d.Problem:
             t.max_per_day,
             t.max_per_day_hard,
             required_equipment=sorted(e.code for e in t.required_equipment.all()),
+            prefer_free_from_week=preferred_free_from.get(t.pk, {}),
+            free_from_week=free_from.get(t.pk, {}),
             preferred_rooms=sorted(str(r.pk) for r in t.preferred_rooms.all()),
         )
         for t in m.Teacher.objects.filter(pk__in=used_teachers)
@@ -143,7 +157,7 @@ def build_problem(sem: m.Semester) -> d.Problem:
     for b in sem.blocks.prefetch_related("items", "groups"):
         ids = [str(i.pk) for i in b.items.all() if i.pk not in skip_items]
         if ids:
-            blocks.append(d.SyncBlock(str(b.pk), b.name, [str(g.pk) for g in b.groups.all()], ids))
+            blocks.append(d.SyncBlock(str(b.pk), b.name, [str(g.pk) for g in b.groups.all()], ids, b.teaching_weeks))
     pins = [
         d.Pin(str(p.item_id), d.Week(p.week), d.slot_id(p.day, p.pair), str(p.room_id) if p.room_id else None)
         for p in m.Pin.objects.filter(item__semester=sem).exclude(item_id__in=skip_items)
@@ -262,6 +276,7 @@ def import_problem(p: d.Problem, semester_name: str) -> tuple[m.Semester, IdMap]
     sem = m.Semester.objects.create(
         name=semester_name,
         start_date=p.semester.start_date,
+        end_date=p.semester.end_date,
         first_week=p.semester.first_week.value,
         saturday=p.grid.saturday,
         format_gap_min=p.policy.format_gap_min,
@@ -348,13 +363,19 @@ def import_problem(p: d.Problem, semester_name: str) -> tuple[m.Semester, IdMap]
         obj.preferred_rooms.set([ids.rooms[r] for r in t.preferred_rooms if r in ids.rooms])
         teachers[t.id] = obj
         ids.teachers[t.id] = obj.pk
-        m.TeacherAvailability.objects.create(teacher=obj, semester=sem, prefs=dict(t.prefs))
+        av = m.TeacherAvailability.objects.create(teacher=obj, semester=sem, prefs=dict(t.prefs))
+        for required, boundaries in [(True, t.free_from_week), (False, t.prefer_free_from_week)]:
+            for sid, boundary in boundaries.items():
+                day, pair = map(int, sid.split("-"))
+                m.TeacherFreePeriod.objects.create(
+                    availability=av, day=day, pair=pair, from_week=boundary, required=required
+                )
     disciplines = {}
     for x in p.disciplines:
         disciplines[x.id], _ = m.Discipline.objects.get_or_create(name=x.name, defaults={"difficulty": x.difficulty})
     blocks = {}
     for b in p.blocks:
-        blk = m.SyncBlock.objects.create(semester=sem, name=b.name)
+        blk = m.SyncBlock.objects.create(semester=sem, name=b.name, teaching_weeks=b.teaching_weeks)
         blk.groups.set([groups[g] for g in b.group_ids])
         for iid in b.item_ids:
             blocks[iid] = blk
@@ -378,6 +399,7 @@ def import_problem(p: d.Problem, semester_name: str) -> tuple[m.Semester, IdMap]
             week_pattern=it.week_pattern.value,
             teacher_in_room=it.teacher_in_room,
             may_end_early=it.may_end_early,
+            teaching_weeks=it.teaching_weeks,
             sync_block=blocks.get(it.id),
             merge_group=merges.get(it.id),
         )

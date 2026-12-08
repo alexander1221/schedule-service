@@ -22,12 +22,14 @@ class TeacherHours:
     hours_tabel: int  # академических часов к табелю (поток — по каждой группе)
     lines: list[tuple[str, str, int, int]]  # (дисциплина, группы, пар за цикл по элементу, часов к табелю)
 
+    weeks_counted: int = 2
+
     @property
     def per_week_tabel(self) -> float:
-        return self.hours_tabel / 2
+        return self.hours_tabel / self.weeks_counted
 
 
-def teacher_hours(p: Problem, s: Schedule) -> list[TeacherHours]:
+def teacher_hours(p: Problem, s: Schedule, week_number: int | None = None) -> list[TeacherHours]:
     hp = p.policy.hours_per_pair
     occ: dict[str, set[tuple[str, str]]] = defaultdict(set)  # преподаватель -> {(слот, неделя)}
     per_item: dict[str, int] = defaultdict(int)  # элемент -> пар за цикл
@@ -35,10 +37,16 @@ def teacher_hours(p: Problem, s: Schedule) -> list[TeacherHours]:
         it = p.item_by_id.get(a.item_id)
         if it is None:
             continue
-        n = len(weeks_of(a.week))
+        weeks = weeks_of(a.week)
+        if week_number is not None:
+            parity = p.week_parity(week_number)
+            if parity not in weeks or not p.active_in_week(it, week_number):
+                continue
+            weeks = (parity,)
+        n = len(weeks)
         per_item[it.id] += n
         for t in it.teacher_ids:
-            for k in weeks_of(a.week):
+            for k in weeks:
                 occ[t].add((a.slot_id, k.value))
     out = []
     for t in p.teachers:
@@ -54,5 +62,9 @@ def teacher_hours(p: Problem, s: Schedule) -> list[TeacherHours]:
         if not lines:
             continue
         actual = len(occ[t.id])
-        out.append(TeacherHours(t.id, t.name, actual, actual * hp, sum(x[3] for x in lines), sorted(lines)))
+        out.append(
+            TeacherHours(
+                t.id, t.name, actual, actual * hp, sum(x[3] for x in lines), sorted(lines), 1 if week_number else 2
+            )
+        )
     return sorted(out, key=lambda r: r.teacher)

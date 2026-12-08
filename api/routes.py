@@ -500,7 +500,9 @@ def variant_entities(request: HttpRequest, variant_id: int, by: str = "group") -
 @api.get(
     "/variants/{variant_id}/grid", response=s.GridOut, summary="Сетка: расписание группы / преподавателя / аудитории"
 )
-def variant_grid(request: HttpRequest, variant_id: int, key: str, by: str = "group", week: str = "odd") -> s.GridOut:
+def variant_grid(
+    request: HttpRequest, variant_id: int, key: str, by: str = "group", week: str = "odd", week_number: int | None = None
+) -> s.GridOut:
     require(request, "timetable.view_schedulevariant")
     if by not in sv.BY_CHOICES or week not in ("odd", "even"):
         raise HttpError(400, "by: group | teacher | room; week: odd | even")
@@ -508,7 +510,11 @@ def variant_grid(request: HttpRequest, variant_id: int, key: str, by: str = "gro
     names = dict(sv.entities(p, by))
     if key not in names:
         raise HttpError(400, f"Нет такого {sv.BY_CHOICES[by]}: {key} (список — /entities?by={by})")
-    rows = sv.grid(p, sched, by, key, Week(week))
+    if week_number is not None:
+        if week_number < 1:
+            raise HttpError(400, "Номер недели должен быть положительным")
+        week = p.week_parity(week_number).value
+    rows = sv.grid(p, sched, by, key, Week(week), week_number)
     return s.GridOut(
         by=by,
         key=key,
@@ -545,11 +551,14 @@ def variant_free_rooms(
     week: str = "both",
     min_capacity: int = 0,
     include_partial: bool = True,
+    week_number: int | None = None,
 ) -> list[s.FreeRoomOut]:
     require(request, "timetable.view_schedulevariant")
     if week not in sv.WEEK_CHOICES:
         raise HttpError(400, "week: odd | even | both")
     p, sched = load_variant(_variant(variant_id))
+    if week_number is not None and week_number < 1:
+        raise HttpError(400, "Номер недели должен быть положительным")
     rooms = sv.free_rooms(
         p,
         sched,
@@ -559,6 +568,7 @@ def variant_free_rooms(
         sv.WEEK_CHOICES[week],
         min_capacity=min_capacity,
         include_partial=include_partial,
+        week_number=week_number,
     )
     return [s.FreeRoomOut(**vars(r)) for r in rooms]
 

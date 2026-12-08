@@ -51,13 +51,20 @@ def _matches(p: Problem, item_id: str, room_id: str | None, by: str, key: str) -
     return room_id == key
 
 
-def grid(p: Problem, s: Schedule, by: str, key: str, week: Week) -> list[GridRow]:
+def grid(p: Problem, s: Schedule, by: str, key: str, week: Week, week_number: int | None = None) -> list[GridRow]:
+    if week_number is not None:
+        week = p.week_parity(week_number)
     cells: dict[str, list[Entry]] = {}
     for a in s.assignments:
         if week not in weeks_of(a.week) or not _matches(p, a.item_id, a.room_id, by, key):
             continue
         it = p.item_by_id[a.item_id]
+        if week_number is not None and not p.active_in_week(it, week_number):
+            continue
         marks = []
+        duration = p.teaching_weeks(it)
+        if duration is not None:
+            marks.append(f"до конца недели {duration}")
         if a.week is not Week.BOTH:
             marks.append("через неделю" if it.is_alt_week else "мигающая")
         if len(it.group_ids) > 1 or it.id in p.merge_of_item:
@@ -89,7 +96,15 @@ def grid(p: Problem, s: Schedule, by: str, key: str, week: Week) -> list[GridRow
         lst = cells.setdefault(a.slot_id, [])
         # объединённые элементы в одной аудитории — одна запись с перечислением групп
         same = next(
-            (x for x in lst if x.discipline == e.discipline and x.room == e.room and x.teachers == e.teachers), None
+            (
+                x
+                for x in lst
+                if x.discipline == e.discipline
+                and x.room == e.room
+                and x.teachers == e.teachers
+                and p.teaching_weeks(p.item_by_id[x.lessons[0][0]]) == duration
+            ),
+            None,
         )
         if same:
             same.lessons += e.lessons
@@ -133,6 +148,7 @@ def free_rooms(
     room_type: str | None = None,
     equipment: set[str] | None = None,
     include_partial: bool = True,
+    week_number: int | None = None,
 ) -> list[FreeRoom]:
     """Аудитории, свободные в день ``day`` на парах ``pair_from..pair_to`` в указанные недели.
 
@@ -140,8 +156,12 @@ def free_rooms(
     показываются. Сначала полностью свободные, затем частично (с перечнем свободных пар).
     """
     pairs = [x.number for x in sorted(p.grid.pairs, key=lambda x: x.start_min) if pair_from <= x.number <= pair_to]
+    if week_number is not None:
+        weeks = (p.week_parity(week_number),)
     busy: set[tuple[str, str, Week]] = set()
     for a in s.assignments:
+        if week_number is not None and not p.active_in_week(p.item_by_id[a.item_id], week_number):
+            continue
         if a.room_id:
             for k in weeks_of(a.week):
                 busy.add((a.room_id, a.slot_id, k))

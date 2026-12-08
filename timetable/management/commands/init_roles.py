@@ -11,6 +11,7 @@ TIMETABLE_MODELS = [
     "subgroup",
     "teacher",
     "teacheravailability",
+    "teacherfreeperiod",
     "discipline",
     "roomtype",
     "room",

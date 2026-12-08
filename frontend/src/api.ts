@@ -55,8 +55,8 @@ export const api = {
   semester: (id: number) => request<Semester>("GET", `/semesters/${id}`),
   variants: (semId: number) => request<Variant[]>("GET", `/semesters/${semId}/variants`),
   entities: (variantId: number, by: Who) => request<Entity[]>("GET", `/variants/${variantId}/entities?${q({ by })}`),
-  grid: (variantId: number, by: Who, key: string, week: Week) =>
-    request<Grid>("GET", `/variants/${variantId}/grid?${q({ by, key, week })}`),
+  grid: (variantId: number, by: Who, key: string, week: Week, weekNumber?: number) =>
+    request<Grid>("GET", `/variants/${variantId}/grid?${q({ by, key, week, week_number: weekNumber })}`),
   check: (variantId: number, moves: Move[]) => request<CheckResult>("POST", `/variants/${variantId}/check`, { moves }),
   rebuild: (variantId: number, body: { moves: Move[]; time_limit_s: number; variants: number }) =>
     request<Run>("POST", `/variants/${variantId}/rebuild`, body),

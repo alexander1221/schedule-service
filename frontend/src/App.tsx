@@ -36,6 +36,7 @@ export default function App({ pollMs = 3000 }: { pollMs?: number }) {
   const [by, setBy] = useState<Who>("group");
   const [entities, setEntities] = useState<Entity[]>([]);
   const [key, setKey] = useState("");
+  const [weekNumber, setWeekNumber] = useState("");
   const [week, setWeek] = useState<Week>("odd");
   const [grid, setGrid] = useState<Grid | null>(null);
 
@@ -109,8 +110,13 @@ export default function App({ pollMs = 3000 }: { pollMs?: number }) {
 
   useEffect(() => {
     if (!variantId || !key) return setGrid(null);
-    api.grid(variantId, by, key, week).then(setGrid).catch(fail);
-  }, [variantId, by, key, week, fail]);
+    let current = true;
+    setGrid(null);
+    api.grid(variantId, by, key, week, Number(weekNumber) || undefined)
+      .then((result) => { if (current) setGrid(result); })
+      .catch((error) => { if (current) fail(error); });
+    return () => { current = false; };
+  }, [variantId, by, key, week, weekNumber, fail]);
 
   // пожелания преподавателя (режим «Пожелания» в сетке преподавателя)
   const showWishes = wishes && by === "teacher" && !!key;
@@ -228,9 +234,9 @@ export default function App({ pollMs = 3000 }: { pollMs?: number }) {
   }
 
   const variant = variants.find((v) => v.id === variantId) ?? null;
-  const shown = grid && sem ? applyMoves(grid, sem.days, moves) : [];
+  const shown = grid && sem ? applyMoves(grid, sem.days, weekNumber ? [] : moves) : [];
   // нарушения черновика, видимые на этой неделе: клетка → тексты; элементы, из-за которых нарушения
-  const visible = (check?.hard ?? []).filter((v) => v.slot && (!v.week || v.week === week));
+  const visible = (weekNumber ? [] : check?.hard ?? []).filter((v) => v.slot && (!v.week || v.week === week));
   const bad = new Map<string, string[]>();
   for (const v of visible) bad.set(v.slot!, [...(bad.get(v.slot!) ?? []), v.message]);
   const badItems = new Set(visible.flatMap((v) => v.items));
@@ -323,11 +329,22 @@ export default function App({ pollMs = 3000 }: { pollMs?: number }) {
                   Пожелания
                 </button>
               )}
+              <label>
+                Учебная неделя
+                <input
+                  type="number"
+                  min="1"
+                  max="32767"
+                  placeholder="№ от начала"
+                  value={weekNumber}
+                  onChange={(e) => setWeekNumber(e.target.validity.valid ? e.target.value : "")}
+                />
+              </label>
               <div role="group" aria-label="Неделя" className="seg">
-                <button type="button" aria-pressed={week === "odd"} onClick={() => setWeek("odd")}>
+                <button type="button" disabled={!!weekNumber} aria-pressed={(weekNumber ? grid?.week : week) === "odd"} onClick={() => setWeek("odd")}>
                   нечётная
                 </button>
-                <button type="button" aria-pressed={week === "even"} onClick={() => setWeek("even")}>
+                <button type="button" disabled={!!weekNumber} aria-pressed={(weekNumber ? grid?.week : week) === "even"} onClick={() => setWeek("even")}>
                   чётная
                 </button>
               </div>
@@ -337,7 +354,7 @@ export default function App({ pollMs = 3000 }: { pollMs?: number }) {
                 grid={grid}
                 days={sem.days}
                 shown={shown}
-                readOnly={busy || showWishes}
+                readOnly={busy || showWishes || !!weekNumber}
                 bad={bad}
                 badItems={badItems}
                 prefs={showWishes ? prefs : null}

@@ -707,8 +707,14 @@ class TeacherAdmin(admin.ModelAdmin):
             messages.warning(request, f"Без почты, пропущены: {no_mail} — впишите почту в карточку преподавателя.")
 
 
+class TeacherFreePeriodInline(admin.TabularInline):
+    model = m.TeacherFreePeriod
+    extra = 0
+
+
 @admin.register(m.TeacherAvailability)
 class TeacherAvailabilityAdmin(PrefGridMixin, admin.ModelAdmin):
+    inlines = [TeacherFreePeriodInline]
     pref_fields = ("prefs",)
     list_display = ["teacher", "semester", "submitted_at", "forbidden", "filled"]
     list_filter = ["semester", ("submitted_at", admin.EmptyFieldListFilter)]
@@ -1049,6 +1055,7 @@ class WorkloadItemAdmin(SemesterScopedChoicesMixin, admin.ModelAdmin):
                     "required_equipment",
                     "planning",
                     "may_end_early",
+                    "teaching_weeks",
                 )
             },
         ),
@@ -1587,7 +1594,11 @@ class ScheduleVariantAdmin(admin.ModelAdmin):
         options = sv.entities(problem, by)
         key = request.GET.get("key") or (options[0][0] if options else "")
         week = DWeek.EVEN if request.GET.get("week") == "even" else DWeek.ODD
-        rows = sv.grid(problem, sched, by, key, week) if key else []
+        raw = request.GET.get("week_number", "")
+        number = int(raw) if raw.isdecimal() and len(raw) <= 5 and int(raw) > 0 else None
+        if number:
+            week = problem.week_parity(number)
+        rows = sv.grid(problem, sched, by, key, week, number) if key else []
         current = dict(options).get(key, "")
         return render(
             request,
@@ -1612,7 +1623,10 @@ class ScheduleVariantAdmin(admin.ModelAdmin):
         self._require_view(request)
         v = get_object_or_404(m.ScheduleVariant, pk=pk)
         problem, sched = load_variant(v)
-        rows = teacher_hours(problem, sched)
+        raw = request.GET.get("week_number", "")
+        number = int(raw) if raw.isdecimal() and len(raw) <= 5 and int(raw) > 0 else None
+        period = f"за неделю {number}" if number else "за 2 недели"
+        rows = teacher_hours(problem, sched, number)
         if request.GET.get("format") == "xlsx":
             from openpyxl import Workbook
 
@@ -1627,9 +1641,9 @@ class ScheduleVariantAdmin(admin.ModelAdmin):
                     "Преподаватель",
                     "Дисциплина",
                     "Группы",
-                    "Пар за 2 недели",
-                    "Часов к табелю за 2 недели",
-                    "Фактически пар за 2 недели (поток = 1)",
+                    f"Пар {period}",
+                    f"Часов к табелю {period}",
+                    f"Фактически пар {period} (поток = 1)",
                 ],
                 [30, 34, 28, 12, 14, 16],
             )
@@ -1651,6 +1665,7 @@ class ScheduleVariantAdmin(admin.ModelAdmin):
                 f"Часы преподавателей: {v.name}",
                 variant=v,
                 rows=rows,
+                period=period,
                 hours_per_pair=problem.policy.hours_per_pair,
             ),
         )
@@ -1692,6 +1707,7 @@ class ScheduleVariantAdmin(admin.ModelAdmin):
             min_capacity=num("min_capacity", 0),
             room_type=request.GET.get("room_type") or None,
             equipment=eq or None,
+            week_number=num("week_number", 0) or None,
             include_partial=request.GET.get("partial", "1") == "1",
         )
         return render(

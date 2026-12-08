@@ -392,6 +392,12 @@ class _Builder:
                     if len(terms) == 2:
                         m.add(sum(terms) <= 1)
                     u.o[(s.id, k)] = sum(terms) if len(terms) > 1 else terms[0]
+                    if any(
+                        not p.period_allows(t, s.id, p.teaching_weeks(it), k)
+                        for it in u.items
+                        for t in it.teacher_ids
+                    ):
+                        m.add(u.o[(s.id, k)] == 0)
             # количество вхождений (с учётом альтернативы «объединено / раздельно»)
             lit = self._assume(u.id, f"разместить {self._name(u)} — {u.n} пар за цикл")
             if u.is_merged:
@@ -424,8 +430,25 @@ class _Builder:
         self._pins()
         self._teachers()
         self._groups()
+        self._period_minima()
         self._rooms_aggregate()
         self._reference()
+
+    def _period_minima(self) -> None:
+        p = self.p
+        for kind, key, minimum, items in p.hard_daily_minima():
+            for week in p.later_week_samples(items):
+                k = p.week_parity(week)
+                active = {i for i in items if p.active_in_week(p.item_by_id[i], week)}
+                units = [u for u in self.units if any(it.id in active for it in u.items)]
+                for day in p.grid.days:
+                    occupied = []
+                    for slot in p.grid.day_slots(day):
+                        terms = [x for u in units if (x := self._occ(u, slot.id, k)) is not None]
+                        if terms:
+                            occupied.append(self._or(f"active[{kind},{key},{week},{slot.id}]", terms, exact=True))
+                    for slot_used in occupied:
+                        self.m.add(sum(occupied) >= minimum * slot_used)
 
     def _neighbours(self, s: Slot) -> list[Slot]:
         ds = self.p.grid.day_slots(s.day)
@@ -480,6 +503,14 @@ class _Builder:
                             c = cost.get(p.teacher_pref(t, s.id), 0)
                             if c:
                                 self.crit[Crit.TEACHER_PREF].append(c * expr)
+                        if s.id in p.teacher_by_id[t].prefer_free_from_week:
+                            for u in units:
+                                if (s.id, k) in u.o and any(
+                                    t in it.teacher_ids
+                                    and not p.period_allows(t, s.id, p.teaching_weeks(it), k, preferred=True)
+                                    for it in u.items
+                                ):
+                                    self.crit[Crit.TEACHER_PREF].append(cost.get(-1, 0) * u.o[(s.id, k)])
                         occ.append(expr)
                     self._gaps(Crit.TEACHER_GAPS, f"t{t}{d}{k}", occ)
                     if limit is not None and any(not isinstance(e, int) for e in occ):

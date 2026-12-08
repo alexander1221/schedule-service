@@ -283,6 +283,11 @@ def validate(
         if c > 1:
             msg = f"{tn}: {c} занятия в {_sl(p, sid)} ({WEEK_RU[k]})"
             hard(Violation("teacher_conflict", msg, sid, k.value, tuple(t_items[(t, k, sid)])))
+        for iid in t_items[(t, k, sid)]:
+            it = p.item_by_id[iid]
+            if t in it.teacher_ids and not p.period_allows(t, sid, p.teaching_weeks(it), k):
+                msg = f"{tn}: {_sl(p, sid)} должна освободиться с недели {p.teacher_by_id[t].free_from_week[sid]}"
+                hard(Violation("teacher_free_from_week", msg, sid, k.value, (iid,)))
         if any(not p.teacher_available(t, sid, p.item_by_id[i].format) for i in t_items[(t, k, sid)]):
             reason = "не могу" if p.teacher_pref(t, sid) == PREF_FORBIDDEN else "только онлайн"
             msg = f"{tn} поставлен в {_sl(p, sid)}, где отмечено «{reason}»"
@@ -358,6 +363,12 @@ def validate(
 
     # предпочтения преподавателей
     for (t, k, sid), _c in t_busy.items():
+        if any(
+            t in p.item_by_id[i].teacher_ids
+            and not p.period_allows(t, sid, p.teaching_weeks(p.item_by_id[i]), k, preferred=True)
+            for i in t_items[(t, k, sid)]
+        ):
+            add(Crit.TEACHER_PREF, cost.get(-1, 0), f"{p.teacher_by_id[t].name}: пожелание освободить {_sl(p, sid)}")
         pv = p.teacher_pref(t, sid)
         if pv > PREF_FORBIDDEN:
             br[Crit.TEACHER_PREF] += cost.get(pv, 0)
@@ -492,6 +503,23 @@ def validate(
                             hard(Violation("teacher_min_day", message))
                         else:
                             add(Crit.TEACHER_MIN_DAY, t_min - onsite, message)
+
+    for kind, entity_id, minimum, member_ids in p.hard_daily_minima():
+        for number in p.later_week_samples(member_ids):
+            parity = p.week_parity(number)
+            daily: dict[int, set[str]] = defaultdict(set)
+            for a in good:
+                if (
+                    a.item_id in member_ids
+                    and parity in weeks_of(a.week)
+                    and p.active_in_week(p.item_by_id[a.item_id], number)
+                ):
+                    daily[grid.slot_by_id[a.slot_id].day].add(a.slot_id)
+            for day, slots in daily.items():
+                if len(slots) < minimum:
+                    who = p.teacher_by_id[entity_id].name if kind == "teacher" else p.group_by_id[entity_id].name
+                    message = f"{who}, неделя {number}, день {day}: {len(slots)} пар при минимуме {minimum}"
+                    hard(Violation(f"{kind}_min_day", message))
 
     # объединения
     for mid in sorted(used_merges):

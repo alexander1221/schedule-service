@@ -181,6 +181,14 @@ class Semester:
     #: Чётность первой учебной недели семестра — для экспорта и календаря.
     first_week: Week = Week.ODD
     grid: TimeGrid = field(default_factory=TimeGrid)
+    end_date: dt.date | None = None
+
+    @property
+    def final_week(self) -> int | None:
+        if self.end_date is None:
+            return None
+        monday = self.start_date - dt.timedelta(days=self.start_date.weekday())
+        return (self.end_date - monday).days // 7 + 1
 
     def __post_init__(self) -> None:
         if self.first_week is Week.BOTH:
@@ -244,6 +252,8 @@ class Teacher:
     required_equipment: list[str] = field(default_factory=list)
     #: Личные предпочтения аудиторий (мягко): id аудиторий.
     preferred_rooms: list[str] = field(default_factory=list)
+    free_from_week: dict[str, int] = field(default_factory=dict)
+    prefer_free_from_week: dict[str, int] = field(default_factory=dict)
 
 
 @dataclass
@@ -311,6 +321,7 @@ class WorkloadItem:
     #: Можно закончить раньше конца пары, к закрытию площадки (киноклуб и т. п.): такому занятию
     #: разрешена пара, которая начинается до закрытия, но заканчивается после.
     may_end_early: bool = False
+    teaching_weeks: int | None = None
 
     @property
     def is_alt_week(self) -> bool:
@@ -359,6 +370,7 @@ class SyncBlock:
     name: str
     group_ids: list[str]
     item_ids: list[str]
+    teaching_weeks: int | None = None
 
 
 @dataclass
@@ -627,6 +639,50 @@ class Problem:
     def is_heavy(self, item: WorkloadItem) -> bool:
         return self.discipline_by_id[item.discipline_id].difficulty >= self.policy.heavy_threshold
 
+    def teaching_weeks(self, item: WorkloadItem) -> int | None:
+        block = self.block_of_item.get(item.id)
+        return block.teaching_weeks if block and block.teaching_weeks is not None else item.teaching_weeks
+
+    def week_parity(self, number: int) -> Week:
+        first = self.semester.first_week
+        return first if number % 2 else (Week.EVEN if first is Week.ODD else Week.ODD)
+
+    def active_in_week(self, item: WorkloadItem, number: int) -> bool:
+        duration = self.teaching_weeks(item)
+        end = self.semester.final_week
+        return number >= 1 and (end is None or number <= end) and (duration is None or number <= duration)
+
+    def hard_daily_minima(self) -> list[tuple[str, str, int, set[str]]]:
+        """Минимумы, которые нужно повторно проверить после окончания коротких дисциплин."""
+        if not any(self.teaching_weeks(it) is not None for it in self.items):
+            return []
+        rules = []
+        if self.policy.teacher_min_per_day_hard and (self.policy.teacher_min_per_day or 0) > 1:
+            for t in self.teachers:
+                items = {it.id for it in self.items if it.needs_room and t.id in it.teacher_ids}
+                rules.append(("teacher", t.id, self.policy.teacher_min_per_day or 0, items))
+        for g in self.groups:
+            course = self.course_by_num.get(g.course)
+            if course and course.limits.min_per_day_hard and (course.limits.min_per_day or 0) > 1:
+                items = {it.id for it in self.items if g.id in self.item_groups(it)}
+                rules.append(("course", g.id, course.limits.min_per_day or 0, items))
+        return rules
+
+    def later_week_samples(self, items: set[str]) -> list[int]:
+        ends = {n for i in items if (n := self.teaching_weeks(self.item_by_id[i])) is not None}
+        return sorted({n + offset for n in ends for offset in (1, 2)})
+
+    def period_allows(
+        self, teacher: str, sid: str, duration: int | None, week: Week, *, preferred: bool = False
+    ) -> bool:
+        t = self.teacher_by_id[teacher]
+        boundary = (t.prefer_free_from_week if preferred else t.free_from_week).get(sid)
+        if boundary is None:
+            return True
+        first_affected = boundary + int(week is not Week.BOTH and self.week_parity(boundary) is not week)
+        end = self.semester.final_week
+        return (end is not None and end < first_affected) or (duration is not None and duration < first_affected)
+
     def teacher_available(self, teacher_id: str, sid: str, fmt: Format) -> bool:
         value = self.teacher_pref(teacher_id, sid)
         return value > PREF_FORBIDDEN or (value == PREF_ONLINE_ONLY and fmt is Format.ONLINE)
@@ -636,11 +692,15 @@ class Problem:
         groups = self.item_groups(item)
         block = self.block_of_item.get(item.id)
         room_items = [self.item_by_id[i] for i in block.item_ids] if block is not None else [item]
-        requirements = {(t, it.format) for it in room_items for t in it.teacher_ids}
+        requirements = {(t, it.format, self.teaching_weeks(it)) for it in room_items for t in it.teacher_ids}
         eligible = [(it.may_end_early, self.eligible_rooms([it])) for it in room_items if it.needs_room]
         out = []
         for s in self.slots:
-            if any(not self.teacher_available(t, s.id, fmt) for t, fmt in requirements):
+            if any(
+                not self.teacher_available(t, s.id, fmt)
+                or not any(self.period_allows(t, s.id, duration, k) for k in CYCLE_WEEKS)
+                for t, fmt, duration in requirements
+            ):
                 continue
             if any(self.group_pref(g, s.id) <= PREF_FORBIDDEN for g in groups):
                 continue

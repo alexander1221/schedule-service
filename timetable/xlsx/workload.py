@@ -77,6 +77,7 @@ COLUMNS: dict[str, tuple[str, int, str]] = {
         "решатель / вручную. «Вручную» — элективы и кружки после старта семестра: "
         "решатель их учтёт, только когда все пары закреплены.",
     ),
+    "teaching_weeks": ("Первые недели семестра", 18, "Число недель от начала семестра; пусто — весь семестр."),
     "end_early": (
         "Можно раньше",
         10,
@@ -209,6 +210,7 @@ def export_workload(sem: m.Semester) -> bytes:
             "week_pattern": WEEK_OUT[it.week_pattern],
             "teacher_in_room": "да" if it.teacher_in_room else "нет",
             "planning": PLANNING_OUT[it.planning],
+            "teaching_weeks": it.teaching_weeks,
             "end_early": "да" if it.may_end_early else "нет",
             "pins": format_pins(list(it.pins.all())),
             "double": "да" if it.double else "нет",
@@ -223,9 +225,9 @@ def export_workload(sem: m.Semester) -> bytes:
 
     # лист «Блоки»: какие группы распускаются в каждом блоке
     wsb = wb.create_sheet(BLOCK_SHEET)
-    write_header(wsb, ["Синхронный блок", "Группы"], [40, 40])
+    write_header(wsb, ["Синхронный блок", "Группы", "Первые недели семестра"], [40, 40, 18])
     for b in sem.blocks.prefetch_related("groups"):
-        wsb.append([b.name, "; ".join(sorted(g.name for g in b.groups.all()))])
+        wsb.append([b.name, "; ".join(sorted(g.name for g in b.groups.all())), b.teaching_weeks])
     finish_sheet(wsb)
 
     # скрытый лист со списками для выпадающих меню
@@ -375,6 +377,7 @@ def _import_blocks(sem: m.Semester, wb: Any, lk: _Lookup, rep: ImportReport) -> 
     if BLOCK_SHEET not in wb.sheetnames:
         return blocks
     ws = wb[BLOCK_SHEET]
+    period_col = next((c.column for c in ws[1] if norm(c.value) == "первые недели семестра"), None)
     for rown, row in data_rows(ws):
         name = cell_str(row[0] if row else "")
         if not name:
@@ -395,13 +398,25 @@ def _import_blocks(sem: m.Semester, wb: Any, lk: _Lookup, rep: ImportReport) -> 
                 )
             else:
                 groups.append(g)
+        duration = None
+        if period_col:
+            try:
+                duration = parse_int(row[period_col - 1], lo=1, hi=32767)
+            except ValueError as exc:
+                rep.errors.append(RowError(BLOCK_SHEET, rown, "Первые недели семестра", str(exc)))
+                continue
         blk = blocks.get(norm(name))
         if blk is None:
             blk = m.SyncBlock.objects.create(semester=sem, name=name)
             blocks[norm(name)] = blk
             rep.bump("синхронные блоки")
-        elif set(blk.groups.values_list("pk", flat=True)) != {g.pk for g in groups}:
+        elif (period_col and duration != blk.teaching_weeks) or set(blk.groups.values_list("pk", flat=True)) != {
+            g.pk for g in groups
+        }:
             rep.bump("синхронные блоки", "updated")
+        if period_col and duration != blk.teaching_weeks:
+            blk.teaching_weeks = duration
+            blk.save(update_fields=["teaching_weeks"])
         blk.groups.set(groups)
     return blocks
 
@@ -533,6 +548,8 @@ def _import_row(
             err("week_pattern", f"«{cell_str(get('week_pattern'))}» — ожидается «обычная» или «через неделю»")
     if "teacher_in_room" in cols:
         extra["teacher_in_room"] = bool(safe("teacher_in_room", parse_bool))
+    if "teaching_weeks" in cols:
+        extra["teaching_weeks"] = safe("teaching_weeks", parse_int, lo=1, hi=32767)
     if "end_early" in cols:
         extra["may_end_early"] = bool(safe("end_early", parse_bool))
     if "planning" in cols and cell_str(get("planning")):
@@ -644,6 +661,7 @@ def _snapshot(it: m.WorkloadItem) -> tuple[Any, ...]:
         it.week_pattern,
         it.teacher_in_room,
         it.planning,
+        it.teaching_weeks,
         it.may_end_early,
         it.priority,
         it.sync_block_id,
