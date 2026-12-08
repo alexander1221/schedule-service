@@ -155,6 +155,7 @@ def workload_xlsx(d: Draft, items: list[DraftItem], blocks: dict[str, list[str]]
             "teacher_in_room": "да" if it.teacher_in_room else "нет",
             "end_early": "да" if it.may_end_early else "нет",
             "planning": PLANNING_OUT[it.planning],
+            "teaching_weeks": None,
             "pins": "; ".join(it.pins),
             "double": "нет",
             "priority": 0,
@@ -166,7 +167,7 @@ def workload_xlsx(d: Draft, items: list[DraftItem], blocks: dict[str, list[str]]
         ws.append([row[k] for k in keys])
     finish_sheet(ws)
     wsb = wb.create_sheet("Блоки")
-    write_header(wsb, ["Синхронный блок", "Группы"], [60, 40])
+    write_header(wsb, ["Синхронный блок", "Группы", COLUMNS["teaching_weeks"][0]], [60, 40, 18])
     for name, groups in sorted(blocks.items()):
         wsb.append([name, "; ".join(groups)])
     finish_sheet(wsb)

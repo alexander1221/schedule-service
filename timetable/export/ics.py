@@ -77,7 +77,7 @@ def schedule_ics(
     uid_prefix: str,
 ) -> str:
     end = end or start + dt.timedelta(weeks=DEFAULT_WEEKS)
-    until = dt.datetime.combine(end, dt.time(23, 59)) - dt.timedelta(hours=3)  # в UTC
+    monday = start - dt.timedelta(days=start.weekday())
     pairs = sorted(p.grid.pairs, key=lambda x: x.start_min)
     days = sorted(p.grid.days)
     odd = sv.grid(p, s, by, key, Week.ODD)
@@ -94,8 +94,10 @@ def schedule_ics(
         *VTIMEZONE,
     ]
 
-    def ident(e: sv.Entry) -> tuple[str, str, str, str]:
-        return (e.discipline, e.teachers, e.groups, e.room)
+    def ident(e: sv.Entry) -> tuple[str, ...]:
+        duration = p.teaching_weeks(p.item_by_id[e.lessons[0][0]])
+        key = (e.discipline, e.teachers, e.groups, e.room)
+        return (*key, str(duration)) if duration is not None else key
 
     for pi, pt in enumerate(pairs):
         for di, day in enumerate(days):
@@ -105,7 +107,10 @@ def schedule_ics(
                 week = Week.BOTH if ik in o and ik in v else (Week.ODD if ik in o else Week.EVEN)
                 e = o.get(ik) or v[ik]
                 d0 = first_date(start, day, week, first_week)
-                if d0 > end:
+                duration = p.teaching_weeks(p.item_by_id[e.lessons[0][0]])
+                last = min(end, monday + dt.timedelta(weeks=duration, days=-1)) if duration is not None else end
+                until = dt.datetime.combine(last, dt.time(23, 59)) - dt.timedelta(hours=3)
+                if d0 > last:
                     continue
                 t0, t1 = _hm(pt.start), _hm(pt.end)
                 marks = [mk for mk in e.marks if mk not in ("мигающая", "через неделю")]

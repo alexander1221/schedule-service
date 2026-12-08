@@ -4,6 +4,7 @@
 {% block content %}
 <h1>{{ title }}</h1>
 <form class="fr-form" method="get">
+  <label>Учебная неделя <input type="number" min="1" name="week_number" value="{{ request.GET.week_number }}" placeholder="№ от начала"></label>
   <label>Вариант<select name="variant">{% for v in variants %}<option value="{{ v.pk }}"{% if v.pk == variant.pk %} selected{% endif %}>{{ v.semester }} — {{ v.name }}{% if v.status == "approved" %} (утверждён){% endif %}</option>{% endfor %}</select></label>
   <label>День<select name="day">{% for d, n in days %}<option value="{{ d }}"{% if d == day %} selected{% endif %}>{{ n }}</option>{% endfor %}</select></label>
   <label>С пары<select name="pair_from">{% for p in pairs %}<option{% if p == pair_from %} selected{% endif %}>{{ p }}</option>{% endfor %}</select></label>

@@ -448,6 +448,28 @@ class Room(models.Model):
         return self.name
 
 
+class TeacherFreePeriod(models.Model):
+    availability = models.ForeignKey(TeacherAvailability, related_name="free_periods", on_delete=models.CASCADE)
+    day = models.PositiveSmallIntegerField("День", choices=list(DAY_NAMES.items()))
+    pair = models.PositiveSmallIntegerField(
+        "Пара (пусто — весь день)", null=True, blank=True, validators=[MinValueValidator(1)]
+    )
+    required = models.BooleanField("Обязательно", default=False)
+    from_week = models.PositiveSmallIntegerField("Свободно начиная с недели", validators=[MinValueValidator(1)])
+
+    class Meta:
+        verbose_name = "свободное время с указанной недели"
+        verbose_name_plural = "свободное время с указанной недели"
+
+    def clean(self) -> None:
+        if self.availability_id:
+            semester = self.availability.semester
+            if self.day and self.day not in semester.days:
+                raise ValidationError({"day": "Этот день отсутствует в сетке семестра"})
+            if self.pair and self.pair not in semester.pair_numbers():
+                raise ValidationError({"pair": "Эта пара отсутствует в сетке семестра"})
+
+
 class RoomAvailability(models.Model):
     """Слоты семестра, в которые аудитория занята «не нами» (школа, другая площадка, мероприятия)."""
 
@@ -481,6 +503,9 @@ class SyncBlock(models.Model):
 
     semester = models.ForeignKey(Semester, on_delete=models.CASCADE, related_name="blocks", verbose_name="семестр")
     name = models.CharField("название", max_length=150)
+    teaching_weeks = models.PositiveSmallIntegerField(
+        "Первые недели семестра", null=True, blank=True, validators=[MinValueValidator(1)]
+    )
     groups = models.ManyToManyField(Group, related_name="sync_blocks", verbose_name="группы (распускаются)")
 
     class Meta:
@@ -572,6 +597,9 @@ class WorkloadItem(Timestamped):
         choices=WeekPattern.choices,
         default=WeekPattern.AUTO,
         help_text="«Через неделю» — кафедра кино: 1 пара в неделю ставится 2 парами подряд раз в две недели",
+    )
+    teaching_weeks = models.PositiveSmallIntegerField(
+        "Первые недели семестра", null=True, blank=True, validators=[MinValueValidator(1)]
     )
     may_end_early = models.BooleanField(
         "можно закончить раньше",

@@ -13,6 +13,7 @@
 {% block content %}
 <h1>{{ title }}</h1>
 <form class="sg-form" method="get">
+  <label>Учебная неделя <input type="number" min="1" name="week_number" value="{{ request.GET.week_number }}" placeholder="№ от начала"></label>
   <select name="by" onchange="this.form.key.value='';this.form.submit()">
     {% for k, label in by_choices.items %}<option value="{{ k }}"{% if k == by %} selected{% endif %}>{{ label }}</option>{% endfor %}
   </select>
@@ -23,9 +24,9 @@
     <option value="odd"{% if week == "odd" %} selected{% endif %}>нечётная неделя</option>
     <option value="even"{% if week == "even" %} selected{% endif %}>чётная неделя</option>
   </select>
-  <noscript><input type="submit" value="Показать"></noscript>
-  <a href="{% url 'admin:timetable_variant_free_rooms' %}?variant={{ variant.pk }}">Свободные аудитории</a> ·
-  <a href="{% url 'admin:timetable_variant_hours' variant.pk %}">Часы преподавателей</a> ·
+  <button type="submit">Показать</button>
+  <a href="{% url 'admin:timetable_variant_free_rooms' %}?variant={{ variant.pk }}&amp;week_number={{ request.GET.week_number }}">Свободные аудитории</a> ·
+  <a href="{% url 'admin:timetable_variant_hours' variant.pk %}?week_number={{ request.GET.week_number }}">Часы преподавателей</a> ·
   <a href="{% url 'admin:timetable_variant_export' variant.pk %}">Скачать в Excel</a> ·
   <a href="{% url 'admin:timetable_variant_ics' variant.pk %}?by={{ by }}&amp;key={{ key }}">Календарь .ics (выбранное)</a>
 </form>

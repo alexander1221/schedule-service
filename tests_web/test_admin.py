@@ -64,12 +64,24 @@ def test_pref_grid_renders_and_saves(admin_client_ru, synthetic):
     for d in av.semester.days:
         for p in av.semester.pair_numbers():
             data[f"prefs__{d}-{p}"] = "0"
+    data.update(
+        {
+            "free_periods-TOTAL_FORMS": "1",
+            "free_periods-INITIAL_FORMS": "0",
+            "free_periods-0-day": "3",
+            "free_periods-0-pair": "5",
+            "free_periods-0-from_week": "9",
+            "free_periods-0-required": "on",
+        }
+    )
     data["prefs__1-1"] = "-2"
     data["prefs__3-4"] = "2"
     r = admin_client_ru.post(url, data)
     assert r.status_code == 302, r.content.decode()[:2000]
     av.refresh_from_db()
     assert av.prefs == {"1-1": -2, "3-4": 2}
+    period = av.free_periods.get()
+    assert (period.day, period.pair, period.from_week, period.required) == (3, 5, 9, True)
 
 
 def test_precheck_and_downloads(admin_client_ru, synthetic):

@@ -47,6 +47,28 @@ def test_workload_export_import_is_noop(synthetic):
     assert rep.created == {} and rep.updated == {}  # ничего не изменилось
 
 
+def test_periods_round_trip_and_old_workbook_preserves_them(synthetic):
+    sem = synthetic[0]
+    wb = _wb(export_workload(sem))
+    workload, blocks = wb[SHEET], wb["Блоки"]
+    item = sem.items.get(pk=workload.cell(2, _col(workload, "id")).value)
+    block = sem.blocks.get(name=blocks.cell(2, 1).value)
+    workload.cell(2, _col(workload, "teaching_weeks")).value = 6
+    blocks.cell(2, 3).value = 8
+    for legacy in (False, True):
+        if legacy:
+            workload.delete_cols(_col(workload, "teaching_weeks"))
+            blocks.delete_cols(3)
+        report = import_workload(sem, _save(wb), dry_run=False)
+        assert report.ok, report.errors
+        item.refresh_from_db()
+        block.refresh_from_db()
+        assert (item.teaching_weeks, block.teaching_weeks) == (6, 8)
+    exported = _wb(export_workload(sem))
+    assert exported[SHEET].cell(2, _col(exported[SHEET], "teaching_weeks")).value == 6
+    assert exported["Блоки"].cell(2, 3).value == 8
+
+
 def test_workload_update_and_create(synthetic):
     sem = synthetic[0]
     wb = _wb(export_workload(sem))
