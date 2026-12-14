@@ -1,4 +1,4 @@
-from scheduler.domain import SyncBlock
+from scheduler.domain import Merge, SyncBlock
 from scheduler.precheck import precheck
 
 from .helpers import add_item, reset, tiny
@@ -60,4 +60,44 @@ def test_block_same_teacher_twice():
 def test_clean_problem_has_no_errors():
     p = tiny()
     add_item(p, "i1")
+    assert errors(p) == {}
+
+
+def test_joint_slots_for_two_groups_of_one_teacher():
+    p = tiny(days=[1, 2, 3], n_groups=2)
+    for group in p.groups:
+        group.prefs_override = {s.id: -2 for s in p.slots if s.day == 3 or s.pair == 7}
+    for group in p.groups:
+        add_item(p, group.id, groups=[group.id], n=14)
+    add_item(p, "extra", groups=["g1"], n=1)
+    assert "joint_slot_capacity" in errors(p)
+    for group in p.groups:
+        group.prefs_override.clear()
+    assert "joint_slot_capacity" not in errors(p)
+
+
+def test_group_lessons_compete_for_same_teachers_slots():
+    p = tiny(n_teachers=2)
+    for t in p.teachers:
+        t.prefs = {s.id: -2 for s in p.slots if s.pair != 1}
+        add_item(p, t.id, teacher=t.id)
+    assert "joint_slot_capacity" in errors(p)
+
+
+def test_optional_merge_can_share_the_only_common_slot():
+    p = tiny(n_groups=2)
+    for g in p.groups:
+        g.prefs_override = {s.id: -2 for s in p.slots if s.pair != 1}
+        add_item(p, g.id, groups=[g.id])
+    p.merges.append(Merge("shared", ["g1", "g2"]))
+    reset(p)
+    assert errors(p) == {}
+
+
+def test_extra_pair_can_use_week_after_short_lesson_ends():
+    p = tiny(n_groups=2)
+    for g in p.groups:
+        g.prefs_override = {s.id: -2 for s in p.slots if s.pair != 1}
+    add_item(p, "short", groups=["g1"], teaching_weeks=1)
+    add_item(p, "extra", groups=["g2"], n=1)
     assert errors(p) == {}
