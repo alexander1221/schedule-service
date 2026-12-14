@@ -68,6 +68,7 @@ function mockApi(opts: { me401?: boolean; draft?: boolean; rebuildConflict?: boo
       ]);
     if (p === "/semesters/1/variants") return json(200, variants);
     if (p === "/variants/7/entities?by=teacher") return json(200, [{ id: "15", name: "Иванова А.А." }]);
+    if (p === "/variants/7/entities?by=room") return json(200, [{ id: "21", name: "101" }]);
     if (p.startsWith("/variants/7/entities")) return json(200, [{ id: "11", name: "1ИТ1" }]);
     if (p === "/variants/7/approve") {
       variants[0].status = "approved";
@@ -77,7 +78,14 @@ function mockApi(opts: { me401?: boolean; draft?: boolean; rebuildConflict?: boo
       if (method === "PATCH") prefs = { ...prefs, ...(body as { set: Record<string, number> }).set };
       return json(200, { teacher: { id: 15, name: "Иванова А.А." }, semester_id: 1, prefs });
     }
-    if (p.startsWith("/variants/") && p.includes("/grid")) return json(200, grid);
+    if (p.startsWith("/variants/") && p.includes("/grid")) {
+      const query = new URLSearchParams(p.split("?")[1]);
+      const by = query.get("by");
+      const key = query.get("key");
+      const expected = by === "teacher" ? "15" : by === "room" ? "21" : "11";
+      if (key !== expected) return json(400, { detail: `Нет такого объекта: ${key}` });
+      return json(200, { ...grid, by, key });
+    }
     if (p === "/variants/7/check")
       return json(200, {
         ok: false,
@@ -231,6 +239,25 @@ test("утверждение варианта с подтверждением", 
   expect(calls.some((c) => c.method === "POST" && c.url.endsWith("/variants/7/approve"))).toBe(true);
   expect(screen.queryByRole("button", { name: "Утвердить" })).toBeNull();
   expect(screen.getByText("✓ утверждён")).toBeTruthy();
+});
+
+test("при переключении сетки запрашивает только ID из списка нового типа", async () => {
+  const calls = mockApi();
+  render(<App />);
+  await lesson();
+
+  fireEvent.click(screen.getByRole("button", { name: "Преподаватель" }));
+  await waitFor(() => {
+    expect(calls.filter((c) => c.url.includes("/grid?by=teacher")).map((c) => c.url))
+      .toEqual(["/api/v1/variants/7/grid?by=teacher&key=15&week=odd"]);
+  });
+
+  fireEvent.click(screen.getByRole("button", { name: "Аудитория" }));
+  await waitFor(() => {
+    expect(calls.filter((c) => c.url.includes("/grid?by=room")).map((c) => c.url))
+      .toEqual(["/api/v1/variants/7/grid?by=room&key=21&week=odd"]);
+  });
+  expect(screen.queryByRole("alert")).toBeNull();
 });
 
 test("пожелания преподавателя в его сетке: показать и изменить", async () => {
