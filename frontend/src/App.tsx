@@ -19,6 +19,8 @@ import type {
   Who,
 } from "./types";
 
+type EntitySelection = { variantId: number; by: Who; options: Entity[]; key: string };
+
 const WHO: Record<Who, string> = { group: "Группа", teacher: "Преподаватель", room: "Аудитория" };
 
 const msg = (e: unknown) => (e instanceof Error ? e.message : String(e));
@@ -34,8 +36,9 @@ export default function App({ pollMs = 3000 }: { pollMs?: number }) {
   const [variants, setVariants] = useState<Variant[]>([]);
   const [variantId, setVariantId] = useState<number | null>(Number(initial.get("variant")) || null);
   const [by, setBy] = useState<Who>("group");
-  const [entities, setEntities] = useState<Entity[]>([]);
-  const [key, setKey] = useState("");
+  const [entitySelection, setEntitySelection] = useState<EntitySelection | null>(null);
+  const selection = entitySelection?.variantId === variantId && entitySelection.by === by ? entitySelection : null;
+  const key = selection?.key ?? "";
   const [weekNumber, setWeekNumber] = useState("");
   const [week, setWeek] = useState<Week>("odd");
   const [grid, setGrid] = useState<Grid | null>(null);
@@ -99,13 +102,22 @@ export default function App({ pollMs = 3000 }: { pollMs?: number }) {
 
   useEffect(() => {
     if (!variantId) return;
+    let current = true;
     api
       .entities(variantId, by)
-      .then((es) => {
-        setEntities(es);
-        setKey((cur) => (es.some((e) => e.id === cur) ? cur : (es[0]?.id ?? "")));
+      .then((options) => {
+        if (!current) return;
+        setEntitySelection((previous) => ({
+          variantId,
+          by,
+          options,
+          key: previous?.by === by && options.some((entity) => entity.id === previous.key)
+            ? previous.key
+            : (options[0]?.id ?? ""),
+        }));
       })
-      .catch(fail);
+      .catch((error) => { if (current) fail(error); });
+    return () => { current = false; };
   }, [variantId, by, fail]);
 
   useEffect(() => {
@@ -121,11 +133,14 @@ export default function App({ pollMs = 3000 }: { pollMs?: number }) {
   // пожелания преподавателя (режим «Пожелания» в сетке преподавателя)
   const showWishes = wishes && by === "teacher" && !!key;
   useEffect(() => {
-    if (!showWishes || !semId) return setPrefs(null);
+    setPrefs(null);
+    if (!showWishes || !semId) return;
+    let current = true;
     api
       .prefs(semId, Number(key))
-      .then((p) => setPrefs(p.prefs))
-      .catch(fail);
+      .then((p) => { if (current) setPrefs(p.prefs); })
+      .catch((error) => { if (current) fail(error); });
+    return () => { current = false; };
   }, [showWishes, semId, key, fail]);
 
   const setPref = (slot: string, value: number) => {
@@ -312,8 +327,13 @@ export default function App({ pollMs = 3000 }: { pollMs?: number }) {
                   </button>
                 ))}
               </div>
-              <select aria-label={WHO[by]} value={key} onChange={(e) => setKey(e.target.value)}>
-                {entities.map((e) => (
+              <select
+                aria-label={WHO[by]}
+                value={key}
+                disabled={!selection?.options.length}
+                onChange={(e) => selection && setEntitySelection({ ...selection, key: e.target.value })}
+              >
+                {selection?.options.map((e) => (
                   <option key={e.id} value={e.id}>
                     {e.name}
                   </option>
@@ -349,7 +369,7 @@ export default function App({ pollMs = 3000 }: { pollMs?: number }) {
                 </button>
               </div>
             </div>
-            {grid && sem && (
+            {grid && sem && key && grid.by === by && grid.key === key && (
               <ScheduleGrid
                 grid={grid}
                 days={sem.days}
