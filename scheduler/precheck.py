@@ -270,6 +270,9 @@ def precheck(p: Problem) -> list[Finding]:
                     f"У группы {who} {load} пар за цикл, а доступно {2 * cap} слотов (по {cap} в неделю)",
                 )
 
+    if not has_errors(out):
+        out.extend(_joint_capacity(p, allowed))
+
     # ---------------------------------------------------- аудитории в целом
     # для каждого «набора подходящих аудиторий» S: занятий, которым годятся только аудитории из S,
     # за цикл не больше, чем |S| аудиторий × слоты × 2 недели (минус занятые не нами слоты)
@@ -336,6 +339,72 @@ def precheck(p: Problem) -> list[Finding]:
         if ws[Week.BOTH] > it.weekly_count or ws[Week.ODD] + ws[Week.EVEN] > it.blink_count:
             err("pin_count", f"Закреплений {_iname(p, it)} больше, чем пар в нагрузке")
     return out
+
+
+def _joint_capacity(p: Problem, allowed: dict[str, list[Slot]]) -> list[Finding]:
+    """Необходимое условие в первые две недели, когда пересекаются короткие курсы."""
+    demands: dict[str, list[list[str]]] = {}
+    for it in p.items:
+        weeks = []
+        rows = []
+        for number in (1, 2):
+            if not p.active_in_week(it, number):
+                continue
+            parity = p.week_parity(number)
+            options = [
+                f"{number}/{slot.id}"
+                for slot in allowed[it.id]
+                if all(p.period_allows(t, slot.id, p.teaching_weeks(it), parity) for t in it.teacher_ids)
+            ]
+            weeks.append(options)
+            rows.extend([options] * it.weekly_count)
+        if len(weeks) == 2:
+            rows.extend([weeks[0] + weeks[1]] * it.blink_count)
+        demands[it.id] = rows
+
+    findings: list[Finding] = []
+
+    def check(who: str, items: list[WorkloadItem]) -> None:
+        options: list[list[str]] = []
+        seen: set[tuple[str, str]] = set()
+        for it in items:
+            block = p.block_of_item.get(it.id)
+            merge = p.merge_of_item.get(it.id)
+            # Один представитель даёт нижнюю оценку и при раздельном размещении потока.
+            key = None
+            if block:
+                key = ("block", block.id)
+            elif merge:
+                key = ("merge", merge.id)
+            if key is not None:
+                if key in seen:
+                    continue
+                seen.add(key)
+            options.extend(demands[it.id])
+        match = max_matching(options)
+        if not match.perfect:
+            findings.append(
+                Finding(
+                    "error",
+                    "joint_slot_capacity",
+                    f"{who}: за первые две недели требуется {len(options)} пар, "
+                    f"по совместной доступности можно разместить максимум {match.size}. "
+                    f"Не хватает как минимум {len(options) - match.size} слотов.",
+                )
+            )
+
+    for t in p.teachers:
+        check(t.name, [it for it in p.items if t.id in it.teacher_ids])
+    for g in p.groups:
+        for cell in p.group_cells(g.id):
+            group_items = []
+            for it in p.items:
+                whole, subs = p.occupancy(it)
+                if g.id in whole or any(s in cell for s in subs):
+                    group_items.append(it)
+            label = ", ".join(p.subgroup_by_id[s].name for s in cell)
+            check(f"Группа {g.name}" + (f" ({label})" if label else ""), group_items)
+    return findings
 
 
 def has_errors(findings: list[Finding]) -> bool:
