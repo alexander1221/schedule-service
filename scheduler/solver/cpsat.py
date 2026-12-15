@@ -837,7 +837,7 @@ class _Builder:
                 self._room_set_constraint(s.id, S, av, needs)
 
     def _needs(self) -> list[tuple[Unit, WorkloadItem, frozenset[str], bool]]:
-        needs = []
+        needs: list[tuple[Unit, WorkloadItem, frozenset[str], bool]] = []
         for u in self.units:
             members = [it for it in u.items if it.needs_room]
             if u.is_merged:
