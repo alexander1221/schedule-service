@@ -607,6 +607,11 @@ class WorkloadItem(Timestamped):
         help_text="К закрытию площадки (киноклуб и т. п.): такому занятию разрешена пара, которая заканчивается "
         "после закрытия, — оно просто кончится раньше",
     )
+    allow_online = models.BooleanField(
+        "Разрешить онлайн при необходимости",
+        default=False,
+        help_text="Решатель старается сохранить максимум пар очными. Онлайн-пара идёт без аудитории.",
+    )
     teacher_in_room = models.BooleanField(
         "бронь аудитории преподавателю",
         default=False,
@@ -664,6 +669,8 @@ class WorkloadItem(Timestamped):
         errors: dict[str, str] = {}
         if self.format == self.Format.IN_PERSON and not self.room_type_id:
             errors["room_type"] = "Очному занятию нужен тип аудитории"
+        if self.allow_online and self.format != self.Format.IN_PERSON:
+            errors["allow_online"] = "Разрешение на онлайн применимо только к очным занятиям"
         if self.teacher_in_room and self.format != self.Format.ONLINE:
             errors["teacher_in_room"] = "Бронь аудитории преподавателю — только для онлайн-занятий"
         if self.week_pattern == self.WeekPattern.ALT_WEEK and self.pairs_per_cycle and self.pairs_per_cycle % 2:
@@ -803,6 +810,7 @@ class ScheduleAssignment(models.Model):
     pair = models.PositiveSmallIntegerField("пара")
     room = models.ForeignKey(Room, on_delete=models.SET_NULL, null=True, blank=True, verbose_name="аудитория")
     room_key = models.CharField(max_length=40, blank=True)
+    online_fallback = models.BooleanField("переведено в онлайн", default=False)
     teacher_remote = models.BooleanField("преподаватель удалённо", default=False)
 
     class Meta:

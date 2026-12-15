@@ -94,6 +94,7 @@ def build_problem(sem: m.Semester) -> d.Problem:
                 priority=it.priority,
                 label=it.label,
                 week_pattern=d.WeekPattern(it.week_pattern),
+                allow_online=it.allow_online,
                 teacher_in_room=it.teacher_in_room,
                 required_equipment=sorted(e.code for e in it.required_equipment.all()),
                 may_end_early=it.may_end_early,
@@ -258,6 +259,7 @@ class IdMap:
                     a.slot_id,
                     str(self.rooms[a.room_id]) if a.room_id else None,
                     a.teacher_remote,
+                    a.online_fallback,
                 )
                 for a in s.assignments
             ],
@@ -397,6 +399,7 @@ def import_problem(p: d.Problem, semester_name: str) -> tuple[m.Semester, IdMap]
             priority=it.priority,
             label=it.label,
             week_pattern=it.week_pattern.value,
+            allow_online=it.allow_online,
             teacher_in_room=it.teacher_in_room,
             may_end_early=it.may_end_early,
             teaching_weeks=it.teaching_weeks,

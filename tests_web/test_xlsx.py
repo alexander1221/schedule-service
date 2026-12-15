@@ -189,3 +189,36 @@ def test_references_bad_values(synthetic):
     assert not rep.ok
     assert not m.Room.objects.filter(name="998").exists()
     assert {e.sheet for e in rep.errors} == {"Аудитории", "Доступность"}
+
+
+def test_online_permission_round_trip_and_actual_format_in_saved_schedule():
+    from scheduler.domain import Week
+    from scheduler.solver import SolveParams
+    from tests.helpers import add_item, tiny
+    from timetable.services.problem import import_problem
+    from timetable.services.variants import load_variant, run_and_save
+    from timetable.services.views import grid
+
+    p = tiny(days=[1, 2, 3, 4, 5], rooms=1)
+    p.teachers[0].prefs = {s.id: -2 for s in p.slots}
+    p.teachers[0].prefs.update({"2-2": 0, "4-2": -3})
+    add_item(p, "flex", n=4)
+    sem, ids = import_problem(p, "Проверка формата")
+    wb = _wb(export_workload(sem))
+    ws = wb[SHEET]
+    ws.cell(2, _col(ws, "allow_online")).value = "да"
+    report = import_workload(sem, _save(wb), dry_run=False)
+    assert report.ok, report.errors
+    assert sem.items.get().allow_online
+    exported = _wb(export_workload(sem))[SHEET]
+    assert exported.cell(2, _col(exported, "allow_online")).value == "да"
+    ws.delete_cols(_col(ws, "allow_online"))
+    assert import_workload(sem, _save(wb), dry_run=False).ok
+    assert sem.items.get().allow_online
+    result, saved = run_and_save(sem, SolveParams(time_limit_s=3, workers=1))
+    assert saved, result.diagnostics
+    problem, schedule = load_variant(saved[0])
+    rows = grid(problem, schedule, "teacher", str(ids.teachers["t1"]), Week.ODD)
+    assert rows[1].cells[1][0].room
+    assert rows[1].cells[3][0].room == ""
+    assert "онлайн (вместо очного)" in rows[1].cells[3][0].marks

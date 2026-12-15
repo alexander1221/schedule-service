@@ -96,10 +96,10 @@ def assign_rooms(
         ref_room,
     )
     pin_room = {(pin.item_id, pin.week, pin.slot_id): pin.room_id for pin in p.pins if pin.room_id}
-    out = [Assignment(a.item_id, a.week, a.slot_id, None, a.teacher_remote) for a in assignments]
+    out = [Assignment(a.item_id, a.week, a.slot_id, None, a.teacher_remote, a.online_fallback) for a in assignments]
     by_slot: dict[str, list[Assignment]] = defaultdict(list)
     for a in out:
-        if p.item_by_id[a.item_id].needs_room:
+        if p.item_by_id[a.item_id].needs_room and not a.online_fallback:
             by_slot[a.slot_id].append(a)
 
     # прошлая аудитория группы в предыдущей паре дня: (группа, неделя) -> room

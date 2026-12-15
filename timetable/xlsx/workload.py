@@ -57,6 +57,7 @@ COLUMNS: dict[str, tuple[str, int, str]] = {
     "subgroups": ("Подгруппы", 22, "«Группа: подгруппа», например «ИС-11: п/г 1»; несколько — через «;»."),
     "pairs": ("Пар за 2 недели", 10, "Целое 1–28. 3 = одна пара каждую неделю + одна мигающая."),
     "format": ("Формат", 9, "очно / онлайн."),
+    "allow_online": ("Разрешить онлайн", 19, "Да — очную пару можно провести онлайн без аудитории при необходимости."),
     "room_type": ("Тип аудитории", 18, "Обязателен для очных: название или код типа."),
     "headcount": ("Численность", 11, "Только если считать по группам нельзя (языковые подгруппы блока)."),
     "week_pattern": (
@@ -205,6 +206,7 @@ def export_workload(sem: m.Semester) -> bytes:
             "subgroups": "; ".join(_subgroup_label(s) for s in it.subgroups.all()),
             "pairs": it.pairs_per_cycle,
             "format": FORMAT_OUT[it.format],
+            "allow_online": "да" if it.allow_online else "нет",
             "room_type": it.room_type.name if it.room_type else "",
             "headcount": it.headcount,
             "week_pattern": WEEK_OUT[it.week_pattern],
@@ -249,6 +251,7 @@ def export_workload(sem: m.Semester) -> bytes:
     for key, col in (
         ("kind", "A"),
         ("format", "B"),
+        ("allow_online", "D"),
         ("room_type", "C"),
         ("double", "D"),
         ("discipline", "E"),
@@ -546,6 +549,8 @@ def _import_row(
         extra["week_pattern"] = WEEK_IN.get(norm(get("week_pattern")), "")
         if not extra["week_pattern"]:
             err("week_pattern", f"«{cell_str(get('week_pattern'))}» — ожидается «обычная» или «через неделю»")
+    if "allow_online" in cols:
+        extra["allow_online"] = bool(safe("allow_online", parse_bool))
     if "teacher_in_room" in cols:
         extra["teacher_in_room"] = bool(safe("teacher_in_room", parse_bool))
     if "teaching_weeks" in cols:
@@ -617,6 +622,7 @@ def _import_row(
                         ("merge", "merge_group"),
                         ("block", "sync_block"),
                         ("teacher_in_room", "teacher_in_room"),
+                        ("allow_online", "allow_online"),
                         ("pairs", "pairs_per_cycle"),
                     )
                     if f == field_name
@@ -655,6 +661,7 @@ def _snapshot(it: m.WorkloadItem) -> tuple[Any, ...]:
         it.kind,
         it.pairs_per_cycle,
         it.format,
+        it.allow_online,
         it.room_type_id,
         it.headcount,
         it.double,

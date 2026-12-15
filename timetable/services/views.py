@@ -69,6 +69,8 @@ def grid(p: Problem, s: Schedule, by: str, key: str, week: Week, week_number: in
             marks.append("через неделю" if it.is_alt_week else "мигающая")
         if len(it.group_ids) > 1 or it.id in p.merge_of_item:
             marks.append("поток")
+        if a.online_fallback:
+            marks.append("онлайн (вместо очного)")
         if it.format is Format.ONLINE:
             marks.append("онлайн, бронь" if it.teacher_in_room else "онлайн")
         if it.id in p.block_of_item:
@@ -80,7 +82,9 @@ def grid(p: Problem, s: Schedule, by: str, key: str, week: Week, week_number: in
             hh, mm = divmod(rm.closes_min, 60)
             marks.append(f"до {hh}:{mm:02d}")  # «можно закончить раньше»: площадка закрывается
         room = (
-            p.room_by_id[a.room_id].name if a.room_id and a.room_id in p.room_by_id else ("—" if it.needs_room else "")
+            p.room_by_id[a.room_id].name
+            if a.room_id and a.room_id in p.room_by_id
+            else ("—" if it.needs_room and not a.online_fallback else "")
         )
         groups = ", ".join(sorted(p.group_by_id[g].name for g in p.item_groups(it)))
         e = Entry(

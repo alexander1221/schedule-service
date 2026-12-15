@@ -97,6 +97,7 @@ def save_variant(
                 room_id=room_pk,
                 room_key=a.room_id or "",
                 teacher_remote=a.teacher_remote,
+                online_fallback=a.online_fallback,
             )
         )
     m.ScheduleAssignment.objects.bulk_create(rows, batch_size=1000)
@@ -108,7 +109,9 @@ def load_variant(v: m.ScheduleVariant) -> tuple[Problem, Schedule]:
     problem = problem_from_dict(v.problem_snapshot)
     sched = Schedule(
         [
-            Assignment(a.item_key, Week(a.week), f"{a.day}-{a.pair}", a.room_key or None, a.teacher_remote)
+            Assignment(
+                a.item_key, Week(a.week), f"{a.day}-{a.pair}", a.room_key or None, a.teacher_remote, a.online_fallback
+            )
             for a in v.assignments.all()
         ],
         meta={"variant_id": v.pk},

@@ -156,6 +156,7 @@ def workload_xlsx(d: Draft, items: list[DraftItem], blocks: dict[str, list[str]]
             "end_early": "да" if it.may_end_early else "нет",
             "planning": PLANNING_OUT[it.planning],
             "teaching_weeks": None,
+            "allow_online": "нет",
             "pins": "; ".join(it.pins),
             "double": "нет",
             "priority": 0,

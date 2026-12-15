@@ -322,6 +322,7 @@ class WorkloadItem:
     #: разрешена пара, которая начинается до закрытия, но заканчивается после.
     may_end_early: bool = False
     teaching_weeks: int | None = None
+    allow_online: bool = False
 
     @property
     def is_alt_week(self) -> bool:
@@ -692,8 +693,14 @@ class Problem:
         groups = self.item_groups(item)
         block = self.block_of_item.get(item.id)
         room_items = [self.item_by_id[i] for i in block.item_ids] if block is not None else [item]
-        requirements = {(t, it.format, self.teaching_weeks(it)) for it in room_items for t in it.teacher_ids}
-        eligible = [(it.may_end_early, self.eligible_rooms([it])) for it in room_items if it.needs_room]
+        requirements = {
+            (t, Format.ONLINE if it.allow_online else it.format, self.teaching_weeks(it))
+            for it in room_items
+            for t in it.teacher_ids
+        }
+        eligible = [
+            (it.may_end_early, self.eligible_rooms([it])) for it in room_items if it.needs_room and not it.allow_online
+        ]
         out = []
         for s in self.slots:
             if any(
@@ -724,6 +731,7 @@ class Assignment:
     room_id: str | None = None  # None для онлайн
     #: Пометка диспетчера «преподаватель удалённо» (форс-мажор, только для отображения).
     teacher_remote: bool = False
+    online_fallback: bool = False
 
 
 @dataclass

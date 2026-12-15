@@ -116,7 +116,9 @@ def precheck(p: Problem) -> list[Finding]:
             err("double", f"{name}: сдвоенная пара требует чётного числа еженедельных вхождений (≥ 2)")
         if it.teacher_in_room and it.format is Format.IN_PERSON:
             warn("in_room_in_person", f"{name}: «бронь аудитории преподавателю» имеет смысл только для онлайн-занятий")
-        if it.needs_room and not p.eligible_rooms([it]):
+        if it.allow_online and it.format is not Format.IN_PERSON:
+            err("fallback_format", f"{name}: разрешение на онлайн применимо только к очным занятиям")
+        if it.needs_room and not it.allow_online and not p.eligible_rooms([it]):
             code, msg = _why_no_room(p, it)
             err(code, f"{name}: {msg}")
         for t in it.teacher_ids:
@@ -206,7 +208,7 @@ def precheck(p: Problem) -> list[Finding]:
             counted_merge.add(m.id)
         for t in it.teacher_ids:
             load_t[t] += it.pairs_per_cycle
-            if it.format is Format.IN_PERSON:
+            if it.format is Format.IN_PERSON and not it.allow_online:
                 onsite_load[t] += it.pairs_per_cycle
     for t in p.teachers:
         load = load_t.get(t.id, 0)
@@ -278,7 +280,7 @@ def precheck(p: Problem) -> list[Finding]:
     # за цикл не больше, чем |S| аудиторий × слоты × 2 недели (минус занятые не нами слоты)
     sets: dict[frozenset[str], int] = defaultdict(int)
     for it in items:
-        if it.needs_room:
+        if it.needs_room and not it.allow_online:
             rs = frozenset(r.id for r in p.eligible_rooms([it]))
             if rs:
                 sets[rs] += it.pairs_per_cycle
@@ -312,7 +314,7 @@ def precheck(p: Problem) -> list[Finding]:
             err("pin_week", f"Закрепление {name}: у элемента нет еженедельных пар")
         if pin.week is not Week.BOTH and it.blink_count == 0:
             err("pin_week", f"Закрепление {name}: у элемента нет мигающей пары")
-        rs = p.eligible_rooms([it]) if it.needs_room else []
+        rs = p.eligible_rooms([it]) if it.needs_room and not it.allow_online else []
         if rs and all(p.room_closed(r, slot.id, it.may_end_early) for r in rs):
             err(
                 "pin_closed",
@@ -422,7 +424,7 @@ def _has_adjacent_pair(p: Problem, allowed: list[Slot]) -> bool:
 
 def _block_rooms(p: Problem, b: SyncBlock, b_items: list[WorkloadItem], err: Any, warn: Any) -> None:
     """Все подгруппы блока идут одновременно — хватит ли аудиторий в один момент?"""
-    needing = [it for it in b_items if it.needs_room]
+    needing = [it for it in b_items if it.needs_room and not it.allow_online]
     if needing:
         res = max_matching([[r.id for r in p.eligible_rooms([it])] for it in needing])
         if not res.perfect:

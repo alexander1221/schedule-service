@@ -125,6 +125,26 @@ class Unit:
     w: dict[str, Lit] = field(default_factory=dict)
     b: dict[tuple[str, Week], Lit] = field(default_factory=dict)
     o: dict[tuple[str, Week], Expr] = field(default_factory=dict)
+    fallback: dict[tuple[str, str, Week], Lit] = field(default_factory=dict)
+
+    def attending(self, it: WorkloadItem, sid: str, k: Week) -> Expr:
+        return self.o[sid, k] - self.fallback.get((it.id, sid, k), 0)
+
+    def formats(self, sid: str, k: Week, online: bool) -> list[Expr]:
+        if (sid, k) not in self.o:
+            return []
+        if not self.fallback:
+            return [self.o[sid, k]] if (self.any_online if online else not self.online) else []
+        terms = []
+        for it in self.items:
+            if it.format is Format.ONLINE:
+                if online:
+                    terms.append(self.o[sid, k])
+            elif not online:
+                terms.append(self.attending(it, sid, k))
+            elif (it.id, sid, k) in self.fallback:
+                terms.append(self.fallback[it.id, sid, k])
+        return terms
 
 
 class CpSatSolver:
@@ -246,6 +266,7 @@ class _Builder:
         self.units: list[Unit] = []
         self.unit_of_item: dict[str, Unit] = {}
         self.merge_var: dict[str, Lit] = {}
+        self.online_pairs: list[Lit] = []
         self.crit: dict[Crit, list[Expr]] = defaultdict(list)
         self.with_assumptions = assumptions
         #: Наборы аудиторий-отсечения, найденные на этапе 2.
@@ -332,7 +353,7 @@ class _Builder:
             block,
             alt=any(it.is_alt_week for it in items),
             onsite=any(it.needs_room for it in items),
-            any_online=any(it.format is Format.ONLINE for it in items),
+            any_online=any(it.format is Format.ONLINE or it.allow_online for it in items),
             rooms_late=rooms_late,
         )
 
@@ -396,6 +417,7 @@ class _Builder:
                         not p.period_allows(t, s.id, p.teaching_weeks(it), k) for it in u.items for t in it.teacher_ids
                     ):
                         m.add(u.o[(s.id, k)] == 0)
+            self._choose_format(u)
             # количество вхождений (с учётом альтернативы «объединено / раздельно»)
             lit = self._assume(u.id, f"разместить {self._name(u)} — {u.n} пар за цикл")
             if u.is_merged:
@@ -432,6 +454,33 @@ class _Builder:
         self._rooms_aggregate()
         self._reference()
 
+    def _choose_format(self, u: Unit) -> None:
+        """Для еженедельной пары выбор один на обе недели, для блока — свой у каждой подгруппы."""
+        if not any(it.allow_online for it in u.items):
+            return
+        batches = [u.items] if u.is_merged else [[it] for it in u.items if it.allow_online]
+        for batch in batches:
+            rooms = self.p.eligible_rooms(batch)
+            for slot in u.allowed:
+                sid = slot.id
+                onsite = all(
+                    self.p.teacher_available(t, sid, Format.IN_PERSON) for it in batch for t in it.teacher_ids
+                ) and any(self.p.room_free(r, sid, self.p.late_ok(batch)) for r in rooms)
+                for k in CYCLE_WEEKS:
+                    remote = self.m.new_bool_var(f"remote[{u.id},{batch[0].id},{sid},{k}]")
+                    self.m.add(remote <= u.o[sid, k])
+                    if not onsite:
+                        self.m.add(remote == u.o[sid, k])
+                    for it in batch:
+                        if not it.allow_online:
+                            self.m.add(remote == 0)
+                        u.fallback[it.id, sid, k] = remote
+                        self.online_pairs.append(remote)
+                if sid in u.w:
+                    odd = u.fallback[batch[0].id, sid, Week.ODD]
+                    even = u.fallback[batch[0].id, sid, Week.EVEN]
+                    self.m.add(odd == even).only_enforce_if(u.w[sid])
+
     def _period_minima(self) -> None:
         p = self.p
         for kind, key, minimum, items in p.hard_daily_minima():
@@ -443,6 +492,13 @@ class _Builder:
                     occupied = []
                     for slot in p.grid.day_slots(day):
                         terms = [x for u in units if (x := self._occ(u, slot.id, k)) is not None]
+                        if kind == "teacher":
+                            terms = [
+                                u.attending(it, slot.id, k)
+                                for u in units
+                                for it in u.items
+                                if it.id in active and (slot.id, k) in u.o
+                            ]
                         if terms:
                             occupied.append(self._or(f"active[{kind},{key},{week},{slot.id}]", terms, exact=True))
                     for slot_used in occupied:
@@ -467,6 +523,11 @@ class _Builder:
                 self._add(self.m.add_bool_or([]), lit)
                 continue
             self._add(self.m.add(var == 1), lit)
+            if pin.room_id:
+                for k in CYCLE_WEEKS:
+                    remote = u.fallback.get((pin.item_id, pin.slot_id, k))
+                    if remote is not None and pin.week in (Week.BOTH, k):
+                        self._add(self.m.add(remote == 0), lit)
 
     def _slot_name(self, sid: str) -> str:
         s = self.p.grid.slot_by_id[sid]
@@ -493,7 +554,11 @@ class _Builder:
                     occ: list[Expr] = []
                     onsite: list[Expr] = []
                     for s in p.grid.day_slots(d):
-                        onsite += [u.o[(s.id, k)] for u in units if u.onsite and (s.id, k) in u.o]
+                        for u in units:
+                            if u.onsite and (s.id, k) in u.o:
+                                member = next(it for it in u.items if t in it.teacher_ids)
+                                if member.needs_room:
+                                    onsite.append(u.attending(member, s.id, k))
                         terms = [u.teachers.count(t) * u.o[(s.id, k)] for u in units if (s.id, k) in u.o]
                         expr = sum(terms) if terms else 0
                         if terms:
@@ -604,14 +669,14 @@ class _Builder:
                             y_in.append(
                                 self._or(
                                     f"yin[{g.id},{s.id},{k.value}]",
-                                    [x for u in touching if not u.online and (x := self._occ(u, s.id, k)) is not None],
+                                    [x for u in touching for x in u.formats(s.id, k, online=False)],
                                     exact=False,
                                 )
                             )
                             y_on.append(
                                 self._or(
                                     f"yon[{g.id},{s.id},{k.value}]",
-                                    [x for u in touching if u.any_online and (x := self._occ(u, s.id, k)) is not None],
+                                    [x for u in touching for x in u.formats(s.id, k, online=True)],
                                     exact=False,
                                 )
                             )
@@ -753,7 +818,7 @@ class _Builder:
         """
         p = self.p
         needs = self._needs()
-        base = {R for _, R, _ in needs if R}
+        base = {R for _, _, R, _ in needs if R}
         families: dict[tuple[frozenset[str], frozenset[str]], list[frozenset[str]]] = {}
         for s in p.slots:
             av = self._avail(s.id)
@@ -771,8 +836,14 @@ class _Builder:
             for S in families[av]:
                 self._room_set_constraint(s.id, S, av, needs)
 
-    def _needs(self) -> list[tuple[Unit, frozenset[str], bool]]:
-        return [(u, R, late) for u in self.units for R, late in zip(u.rooms, u.rooms_late, strict=True)]
+    def _needs(self) -> list[tuple[Unit, WorkloadItem, frozenset[str], bool]]:
+        needs = []
+        for u in self.units:
+            members = [it for it in u.items if it.needs_room]
+            if u.is_merged:
+                members = members[:1]
+            needs.extend((u, it, r, late) for it, r, late in zip(members, u.rooms, u.rooms_late, strict=True))
+        return needs
 
     def _avail(self, sid: str) -> tuple[frozenset[str], frozenset[str]]:
         """Свободные аудитории в слоте: (для обычных занятий, для «можно закончить раньше»)."""
@@ -787,18 +858,17 @@ class _Builder:
         sid: str,
         S: frozenset[str],
         av: tuple[frozenset[str], frozenset[str]],
-        needs: list[tuple[Unit, frozenset[str], bool]],
+        needs: list[tuple[Unit, WorkloadItem, frozenset[str], bool]],
     ) -> None:
         """Холл для набора S: занятий, которым в этом слоте годятся только аудитории из S, ≤ |S|."""
         for k in CYCLE_WEEKS:
-            coef: dict[int, tuple[int, Expr]] = {}
-            for u, R, late in needs:
-                if (R & av[1 if late else 0]) <= S and (x := self._occ(u, sid, k)) is not None:
-                    key = id(u)
-                    c, _ = coef.get(key, (0, x))
-                    coef[key] = (c + 1, x)
-            if sum(c for c, _ in coef.values()) > len(S):
-                self.m.add(sum(c * x for c, x in coef.values()) <= len(S))
+            terms = [
+                u.attending(it, sid, k)
+                for u, it, rooms, late in needs
+                if (sid, k) in u.o and (rooms & av[1 if late else 0]) <= S
+            ]
+            if len(terms) > len(S):
+                self.m.add(sum(terms) <= len(S))
 
     def add_room_cut(self, S: frozenset[str]) -> None:
         """Отсечение с этапа 2: набор аудиторий S оказался узким — ограничить его во всех слотах."""
@@ -819,7 +889,16 @@ class _Builder:
                 continue
             var = u.w.get(sid) if wk is Week.BOTH else u.b.get((sid, wk))
             if var is not None:
-                lits.append(var)
+                parity = Week.ODD if wk is Week.BOTH else wk
+                remote = u.fallback.get((iid, sid, parity))
+                if remote is not None:
+                    onsite = self.m.new_bool_var(f"onsite[{iid},{sid},{wk}]")
+                    self.m.add(onsite <= var)
+                    self.m.add(onsite <= 1 - remote)
+                    self.m.add(onsite >= var - remote)
+                    lits.append(onsite)
+                else:
+                    lits.append(var)
         lits = list({v.index: v for v in lits}.values())
         if lits:
             self.m.add(sum(lits) <= len(lits) - 1)
@@ -935,22 +1014,34 @@ class _Builder:
             self._hint_from(feas)
             if progress:
                 progress(Progress(variant + 1, "первое допустимое", feas.wall_time, 1, None, None))
+        if self.online_pairs:
+            levels.insert(0, [])
+        proven = True
         for li, lv in enumerate(levels):
             if _stopped(params):
                 break
-            obj = self._expr(lv)
+            obj = self._expr(lv) if lv else sum(self.online_pairs)
             self.m.clear_objective()
             self.m.minimize(obj)
             remaining = budget - (time.monotonic() - t_start)
             share = remaining / (len(levels) - li)
+            previous_status, previous_solver = st, solver
             solver = cp_model.CpSolver()
             solver.parameters.max_time_in_seconds = max(share, 1.0)
             solver.parameters.num_workers = params.workers
             solver.parameters.random_seed = params.seed + variant
             solver.parameters.log_search_progress = params.log_search
             stage = f"уровень {li + 1}/{len(levels)}" if len(levels) > 1 else "слоты"
+            if not lv:
+                stage = "минимум переводов в онлайн"
             cb = _Callback(variant, stage, progress)
             st = _solve(solver, self.m, params.stop, cb)
+            if self.online_pairs:
+                if st == cp_model.UNKNOWN and previous_status in (cp_model.OPTIMAL, cp_model.FEASIBLE):
+                    return cp_model.FEASIBLE, previous_solver
+                proven = proven and st == cp_model.OPTIMAL
+                if st == cp_model.OPTIMAL and (not proven or _stopped(params)):
+                    st = cp_model.FEASIBLE
             if st not in (cp_model.OPTIMAL, cp_model.FEASIBLE) or _stopped(params):
                 break  # при остановке — берём лучшее найденное на этом уровне
             if li < len(levels) - 1:
@@ -975,10 +1066,14 @@ class _Builder:
         for u in self.units:
             for sid, v in u.w.items():
                 if solver.value(v):
-                    out += [Assignment(it.id, Week.BOTH, sid) for it in u.items]
+                    for it in u.items:
+                        online = bool(solver.value(u.fallback.get((it.id, sid, Week.ODD), 0)))
+                        out.append(Assignment(it.id, Week.BOTH, sid, online_fallback=online))
             for (sid, k), v in u.b.items():
                 if solver.value(v):
-                    out += [Assignment(it.id, k, sid) for it in u.items]
+                    for it in u.items:
+                        online = bool(solver.value(u.fallback.get((it.id, sid, k), 0)))
+                        out.append(Assignment(it.id, k, sid, online_fallback=online))
         return out
 
 

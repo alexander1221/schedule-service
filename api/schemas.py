@@ -87,6 +87,7 @@ class ItemOut(Schema):
     discipline: str
     kind: str
     format: str
+    allow_online: bool = False
     planning: str
     pairs_per_cycle: int
     teachers: list[Ref]
