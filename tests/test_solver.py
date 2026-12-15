@@ -303,3 +303,63 @@ def test_model_accepts_its_own_solution_with_merges():
     s.parameters.fix_variables_to_their_hinted_value = True
     s.parameters.max_time_in_seconds = 10
     assert s.solve(b.m) in (cp_model.OPTIMAL, cp_model.FEASIBLE)
+
+
+def test_online_fallback_only_for_the_pair_that_needs_it():
+    p = tiny(days=[2, 4], rooms=1)
+    t = p.teachers[0]
+    t.prefs = {s.id: -2 for s in p.slots}
+    t.prefs.update({"2-2": 0, "4-2": -3})
+    it = add_item(p, "flex", n=4, allow_online=True)
+    schedule = solve(p).variants[0].schedule
+    assert {(a.slot_id, a.online_fallback, a.room_id) for a in schedule.assignments} == {
+        ("2-2", False, "r1"),
+        ("4-2", True, None),
+    }
+    it.allow_online = False
+    assert not validate(p, schedule).ok
+    assert not solve(p).variants
+
+
+def test_prefer_onsite_even_when_teacher_prefers_another_slot():
+    p = tiny(rooms=1)
+    p.teachers[0].prefs = {s.id: -1 for s in p.slots}
+    p.teachers[0].prefs["1-1"] = -3
+    add_item(p, "flex", allow_online=True)
+    assert solve(p).variants[0].schedule.assignments[0].room_id == "r1"
+    p.rooms[0].active = False
+    reset(p)
+    assert solve(p).variants[0].schedule.assignments[0].online_fallback
+
+
+def test_online_fallback_in_block_preserves_other_members_room():
+    p = tiny(n_teachers=2, rooms=1)
+    add_item(p, "remote", teacher="t1", groups=[], headcount=10, allow_online=True)
+    add_item(p, "onsite", teacher="t2", groups=[], headcount=10)
+    p.blocks.append(SyncBlock("b", "English", ["g1"], ["remote", "onsite"]))
+    p.teachers[0].prefs = {s.id: -3 for s in p.slots}
+    reset(p)
+    assignments = solve(p).variants[0].schedule.assignments
+    assert len({a.slot_id for a in assignments}) == 1
+    assert {a.item_id: a.room_id for a in assignments} == {"remote": None, "onsite": "r1"}
+
+
+def test_pinned_room_prevents_fallback_and_forbidden_slot_stays_closed():
+    p = tiny()
+    p.teachers[0].prefs = {s.id: -2 for s in p.slots}
+    add_item(p, "flex", allow_online=True)
+    assert not solve(p).variants
+    p.teachers[0].prefs["1-1"] = -3
+    p.pins = [Pin("flex", Week.BOTH, "1-1", "r1")]
+    assert not solve(p).variants
+
+
+def test_online_pair_does_not_count_towards_hard_onsite_minimum():
+    p = tiny()
+    p.policy.teacher_min_per_day = 2
+    p.policy.teacher_min_per_day_hard = True
+    p.teachers[0].prefs = {s.id: -3 for s in p.slots}
+    p.teachers[0].prefs["1-1"] = 0
+    add_item(p, "onsite")
+    add_item(p, "flex", allow_online=True)
+    assert not solve(p).variants

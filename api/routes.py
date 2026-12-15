@@ -244,6 +244,7 @@ def semester_items(
             discipline=it.discipline.name,
             kind=it.kind,
             format=it.format,
+            allow_online=it.allow_online,
             planning=it.planning,
             pairs_per_cycle=it.pairs_per_cycle,
             teachers=[s.Ref(id=x.pk, name=x.name) for x in it.teachers.all()],
@@ -481,7 +482,9 @@ def variant_check(request: HttpRequest, variant_id: int, body: s.CheckIn):  # ty
             )
         a = assignments[idx]
         room = str(mv.to_room_id) if mv.to_room_id else a.room_id
-        assignments[idx] = Assignment(a.item_id, a.week, f"{mv.to_day}-{mv.to_pair}", room, a.teacher_remote)
+        assignments[idx] = Assignment(
+            a.item_id, a.week, f"{mv.to_day}-{mv.to_pair}", room, a.teacher_remote, a.online_fallback
+        )
     rep = validate(problem, Schedule(assignments, meta=sched.meta)) if body.moves else base
     return s.CheckOut(**_report(rep), base_total=base.total, delta=rep.total - base.total)
 

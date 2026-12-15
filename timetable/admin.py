@@ -992,6 +992,7 @@ class WorkloadItemAdmin(SemesterScopedChoicesMixin, admin.ModelAdmin):
         "teachers_list",
         "pairs_per_cycle",
         "format",
+        "allow_online",
         "room_type",
         "week_pattern_short",
         "teacher_in_room",
@@ -1013,6 +1014,7 @@ class WorkloadItemAdmin(SemesterScopedChoicesMixin, admin.ModelAdmin):
         "planning",
         "kind",
         "format",
+        "allow_online",
         "room_type",
         "groups__course__number",
         "double",
@@ -1050,6 +1052,7 @@ class WorkloadItemAdmin(SemesterScopedChoicesMixin, admin.ModelAdmin):
                     "pairs_per_cycle",
                     "week_pattern",
                     "format",
+                    "allow_online",
                     "teacher_in_room",
                     "room_type",
                     "required_equipment",
@@ -1467,7 +1470,7 @@ class WeightPresetAdmin(admin.ModelAdmin):
 
 class AssignmentInline(admin.TabularInline):
     model = m.ScheduleAssignment
-    fields = ["day", "pair", "week", "item", "room", "teacher_remote"]
+    fields = ["day", "pair", "week", "item", "room", "online_fallback", "teacher_remote"]
     readonly_fields = ["day", "pair", "week", "item", "room"]
     extra = 0
     can_delete = False

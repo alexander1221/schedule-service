@@ -160,6 +160,16 @@ def validate(
                     week = None if a.week is Week.BOTH else a.week.value
                     hard(Violation("consecutive", msg, a.slot_id, week, (it.id,)))
 
+    fallback = {(a.item_id, k, a.slot_id) for a in good if a.online_fallback for k in weeks_of(a.week)}
+    for a in good:
+        if a.online_fallback:
+            item = p.item_by_id[a.item_id]
+            if not item.allow_online or item.format is not Format.IN_PERSON or a.room_id is not None:
+                hard(Violation("invalid_fallback", f"{name(a.item_id)}: недопустимый перевод в онлайн", a.slot_id))
+
+    def actual_format(iid: str, week: Week, slot: str) -> Format:
+        return Format.ONLINE if (iid, week, slot) in fallback else p.item_by_id[iid].format
+
     # ------------------------------------------------ события по (неделя, слот)
     events: dict[tuple[Week, str], list[_Event]] = defaultdict(list)
     for k in CYCLE_WEEKS:
@@ -171,8 +181,8 @@ def validate(
             key = (m.id if m else "item:" + a.item_id, a.room_id, a.slot_id)
             bucket[key].append(a.item_id)
         for (_, room, sid), iids in bucket.items():
-            online = all(p.item_by_id[i].format is Format.ONLINE for i in iids)
-            needs_room = any(p.item_by_id[i].needs_room for i in iids)
+            online = all(actual_format(i, k, sid) is Format.ONLINE for i in iids)
+            needs_room = any(p.item_by_id[i].needs_room and (i, k, sid) not in fallback for i in iids)
             events[(k, sid)].append(_Event(sorted(set(iids)), room, online, needs_room))
 
     used_merges: set[str] = set()
@@ -186,7 +196,7 @@ def validate(
         for e in evs:
             at.update(slot=sid, week=k.value, items=tuple(e.item_ids))
             items = [p.item_by_id[i] for i in e.item_ids]
-            fmts = {(it.format, it.teacher_in_room) for it in items}
+            fmts = {(actual_format(it.id, k, sid), it.teacher_in_room) for it in items}
             if len(fmts) > 1:
                 hard(
                     Violation("merge_format", f"Объединены занятия разного формата: {', '.join(map(name, e.item_ids))}")
@@ -288,7 +298,7 @@ def validate(
             if t in it.teacher_ids and not p.period_allows(t, sid, p.teaching_weeks(it), k):
                 msg = f"{tn}: {_sl(p, sid)} должна освободиться с недели {p.teacher_by_id[t].free_from_week[sid]}"
                 hard(Violation("teacher_free_from_week", msg, sid, k.value, (iid,)))
-        if any(not p.teacher_available(t, sid, p.item_by_id[i].format) for i in t_items[(t, k, sid)]):
+        if any(not p.teacher_available(t, sid, actual_format(i, k, sid)) for i in t_items[(t, k, sid)]):
             reason = "не могу" if p.teacher_pref(t, sid) == PREF_FORBIDDEN else "только онлайн"
             msg = f"{tn} поставлен в {_sl(p, sid)}, где отмечено «{reason}»"
             hard(Violation("teacher_forbidden", msg, sid, k.value, tuple(t_items[(t, k, sid)])))
@@ -511,6 +521,7 @@ def validate(
             for a in good:
                 if (
                     a.item_id in member_ids
+                    and not (kind == "teacher" and a.online_fallback)
                     and parity in weeks_of(a.week)
                     and p.active_in_week(p.item_by_id[a.item_id], number)
                 ):
