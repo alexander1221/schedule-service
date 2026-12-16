@@ -112,6 +112,10 @@ aside { display: flex; flex-direction: column; gap: 12px; }
 .grid td.cell.pref-1 { background: var(--pref-1); }
 .grid td.cell.pref1 { background: var(--pref1); }
 .grid td.cell.pref2 { background: var(--pref2); }
+.grid:has(.pref-bulk) .pair-head { width: 104px; }
+.grid .pref-pair { display: inline-flex; align-items: center; gap: 6px; }
+.grid .pref-pair .pref-bulk { width: 78px; margin: 0; }
+.grid .pref-bulk { display: block; margin: 4px auto 0; max-width: 115px; padding: 3px; }
 .pref-select { width: 100%; font-size: 11px; margin-bottom: 3px; padding: 1px 2px; }
 .top .approved { color: var(--good); font-weight: 600; }
 .notice { background: var(--surface); border: 1px solid var(--good); color: var(--good); padding: 6px 12px; border-radius: 6px; }

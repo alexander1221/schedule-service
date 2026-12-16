@@ -260,6 +260,25 @@ test("при переключении сетки запрашивает толь
   expect(screen.queryByRole("alert")).toBeNull();
 });
 
+test("пожелания на день и на номер пары сохраняются одним запросом на каждое действие", async () => {
+  const calls = mockApi();
+  render(<App />);
+  await lesson();
+  fireEvent.click(screen.getByRole("button", { name: "Преподаватель" }));
+  fireEvent.click(await screen.findByRole("button", { name: "Пожелания" }));
+  const day = await screen.findByRole("combobox", { name: "Вт — все пары" });
+  fireEvent.change(day, { target: { value: "-3" } });
+  await waitFor(() => expect(cell("2-2").className).toContain("pref-3"));
+  const pair = screen.getByRole("combobox", { name: "2-я пара — все дни" });
+  fireEvent.change(pair, { target: { value: "-2" } });
+  await waitFor(() => expect(cell("2-2").className).toContain("pref-2"));
+  expect(cell("2-1").className).toContain("pref-3");
+  expect(calls.filter((c) => c.method === "PATCH").map((c) => c.body)).toEqual([
+    { set: { "2-1": -3, "2-2": -3 } },
+    { set: { "1-2": -2, "2-2": -2, "3-2": -2, "4-2": -2, "5-2": -2 } },
+  ]);
+});
+
 test("пожелания преподавателя в его сетке: показать и изменить", async () => {
   const calls = mockApi();
   render(<App />);

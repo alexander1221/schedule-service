@@ -4,6 +4,7 @@ import pytest
 from django.urls import reverse
 
 from timetable import models as m
+from timetable.widgets import PrefGridWidget
 from timetable.xlsx.workload import export_workload
 
 pytestmark = pytest.mark.django_db
@@ -53,6 +54,19 @@ def test_workload_changelist_filtered_by_semester(admin_client_ru, synthetic):
     r = admin_client_ru.get(reverse("admin:timetable_workloaditem_changelist") + f"?semester__id__exact={sem.pk}")
     assert r.status_code == 200
     assert "Импорт xlsx" in r.content.decode()
+
+
+def test_bulk_controls_follow_visible_grid_and_access():
+    teacher = PrefGridWidget([1, 3, 6], [1, 4], teacher=True).render("prefs", {})
+    assert teacher.count('class="pref-bulk"') == 5
+    assert 'aria-label="4-я пара — все дни"' in teacher
+    assert 'aria-label="Сб — все пары"' in teacher
+    assert 'value="-3"' in teacher
+    group = PrefGridWidget([1, 3], [4]).render("prefs_override", {})
+    assert group.count('class="pref-bulk"') == 3
+    assert 'value="-3"' not in group
+    locked = PrefGridWidget(disabled=True, teacher=True).render("prefs", {})
+    assert 'class="pref-bulk"' not in locked
 
 
 def test_pref_grid_renders_and_saves(admin_client_ru, synthetic):

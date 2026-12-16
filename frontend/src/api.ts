@@ -64,8 +64,8 @@ export const api = {
   cancelRun: (id: number) => request<Run>("POST", `/runs/${id}/cancel`),
   approve: (variantId: number) => request<Variant>("POST", `/variants/${variantId}/approve`),
   prefs: (semId: number, teacherId: number) => request<Prefs>("GET", `/semesters/${semId}/teachers/${teacherId}/prefs`),
-  setPref: (semId: number, teacherId: number, slot: string, value: number) =>
-    request<Prefs>("PATCH", `/semesters/${semId}/teachers/${teacherId}/prefs`, { set: { [slot]: value } }),
+  setPrefs: (semId: number, teacherId: number, set: Record<string, number>) =>
+    request<Prefs>("PATCH", `/semesters/${semId}/teachers/${teacherId}/prefs`, { set }),
   diff: (variantId: number, against?: number) =>
     request<Diff>("GET", `/variants/${variantId}/diff?${q({ against })}`),
 };
