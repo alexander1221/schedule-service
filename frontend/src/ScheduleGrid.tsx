@@ -29,12 +29,32 @@ interface Props {
   badItems?: Set<number>;
   /** режим пожеланий преподавателя: значения по клеткам и изменение */
   prefs?: Record<string, number> | null;
-  onPref?: (slot: string, value: number) => void;
+  savingPrefs?: boolean;
+  onPref?: (slots: string[], value: number) => void;
   onMove: (entry: GridEntry, day: number, pair: number, toDay: number, toPair: number) => void;
   onUndo: (entry: GridEntry, day: number, pair: number) => void;
 }
 
-export function ScheduleGrid({ grid, days, shown, readOnly, bad, badItems, prefs, onPref, onMove, onUndo }: Props) {
+export function ScheduleGrid({ grid, days, shown, readOnly, bad, badItems, prefs, savingPrefs, onPref, onMove, onUndo }: Props) {
+  const options = [2, 1, 0, -1, -2, -3].map((v) => (
+    <option key={v} value={v}>
+      {v === -3 ? PREF_LABEL[v] : `${v > 0 ? "+" : ""}${v} ${PREF_LABEL[v]}`}
+    </option>
+  ));
+  const bulk = (caption: string, label: string, slots: string[]) =>
+    prefs && onPref && (
+      <select
+        className="pref-select pref-bulk"
+        aria-label={label}
+        disabled={savingPrefs}
+        title={label}
+        value=""
+        onChange={(e) => onPref(slots, Number(e.target.value))}
+      >
+        <option value="" disabled>{caption}</option>
+        {options}
+      </select>
+    );
   const dragging = useRef<Picked | null>(null);
   const [picked, setPicked] = useState<Picked | null>(null);
   const [over, setOver] = useState<string | null>(null);
@@ -58,8 +78,11 @@ export function ScheduleGrid({ grid, days, shown, readOnly, bad, badItems, prefs
         <thead>
           <tr>
             <th className="pair-head">Пара</th>
-            {grid.days.map((d) => (
-              <th key={d}>{d}</th>
+            {grid.days.map((d, di) => (
+              <th key={d} scope="col">
+                {d}
+                {bulk("Весь день", `${d} — все пары`, grid.rows.map((r) => `${days[di]}-${r.pair}`))}
+              </th>
             ))}
           </tr>
         </thead>
@@ -67,7 +90,10 @@ export function ScheduleGrid({ grid, days, shown, readOnly, bad, badItems, prefs
           {grid.rows.map((row, ri) => (
             <tr key={row.pair}>
               <th className="pair-head">
-                {row.pair}
+                <span className="pref-pair">
+                  {row.pair}
+                  {bulk("Все дни", `${row.pair}-я пара — все дни`, days.map((d) => `${d}-${row.pair}`))}
+                </span>
                 <span className="time">{row.time}</span>
               </th>
               {days.map((day, di) => {
@@ -101,15 +127,11 @@ export function ScheduleGrid({ grid, days, shown, readOnly, bad, badItems, prefs
                         className="pref-select"
                         aria-label={`Пожелание: ${grid.days[di]}, ${row.pair}-я пара`}
                         value={pref}
-                        disabled={!onPref}
+                        disabled={!onPref || savingPrefs}
                         onClick={(e) => e.stopPropagation()}
-                        onChange={(e) => onPref?.(id, Number(e.target.value))}
+                        onChange={(e) => onPref?.([id], Number(e.target.value))}
                       >
-                        {[2, 1, 0, -1, -2, -3].map((v) => (
-                          <option key={v} value={v}>
-                            {v === -3 ? PREF_LABEL[v] : `${v > 0 ? "+" : ""}${v} ${PREF_LABEL[v]}`}
-                          </option>
-                        ))}
+                        {options}
                       </select>
                     )}
                     {groupBlocks(items).map((s, k) => {

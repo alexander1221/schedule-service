@@ -31,6 +31,10 @@ _STYLE = """
 .pref-grid{border-collapse:collapse;margin:4px 0}
 .pref-grid th,.pref-grid td{border:1px solid var(--hairline-color,#ccc);padding:2px 4px;text-align:center}
 .pref-grid select{min-width:4.2em;border-radius:4px}
+.pref-grid select.pref-bulk{width:7em;max-width:100%;font-size:12px;display:block;margin:3px auto}
+.pref-grid th[scope="col"] select.pref-bulk{width:8.5em;min-width:8.5em}
+.pref-grid .pref-pair{display:inline-flex;align-items:center;gap:6px;white-space:nowrap;vertical-align:middle}
+.pref-grid .pref-pair select.pref-bulk{margin:0}
 .pref-legend span{display:inline-block;padding:1px 6px;margin-right:4px;border-radius:4px}
 </style>
 """
@@ -40,7 +44,22 @@ _SCRIPT = """
  const C=%s;
  function paint(s){const c=C[s.value],on=c&&c!=='transparent';
   s.style.background=on?c:'';s.style.color=on?'#111':'';}
- document.querySelectorAll('select.pref-cell').forEach(s=>{paint(s);s.addEventListener('change',()=>paint(s));});
+ const grid=document.currentScript.previousElementSibling;
+ grid.querySelectorAll('.pref-cell').forEach(paint);
+ grid.addEventListener('change',event=>{
+  const source=event.target;
+  if(source.matches('.pref-cell')){paint(source);return;}
+  if(!source.matches('.pref-bulk') || source.value==='')return;
+  const header=source.closest('th');
+  const cells=header.scope==='col'
+   ? Array.from(grid.rows).slice(1).map(row=>row.cells[header.cellIndex])
+   : Array.from(header.parentElement.cells).slice(1);
+  for(const td of cells){
+   const cell=td.querySelector('.pref-cell');
+   if(cell && !cell.disabled){cell.value=source.value;paint(cell);}
+  }
+  source.value='';
+ });
 })();
 </script>
 """
@@ -73,8 +92,27 @@ class PrefGridWidget(forms.Widget):
 
     def render(self, name: str, value: Any, attrs: dict[str, Any] | None = None, renderer: Any = None) -> SafeString:
         vals = self.format_value(value)
+
+        def bulk(caption: str, label: str) -> str:
+            if self.disabled:
+                return ""
+            options = format_html_join("", '<option value="{}">{}</option>', self.scale)
+            return format_html(
+                '<select class="pref-bulk" aria-label="{}" title="{}">'
+                '<option value="" disabled selected>{}</option>{}</select>',
+                label,
+                label,
+                caption,
+                options,
+            )
+
         head = format_html(
-            "<tr><th></th>{}</tr>", format_html_join("", "<th>{}</th>", ((DAY_NAMES[d],) for d in self.days))
+            "<tr><th>Пара</th>{}</tr>",
+            format_html_join(
+                "",
+                '<th scope="col">{}{}</th>',
+                ((DAY_NAMES[d], bulk("Весь день", f"{DAY_NAMES[d]} — все пары")) for d in self.days),
+            ),
         )
         rows = []
         for p in self.pairs:
@@ -96,7 +134,14 @@ class PrefGridWidget(forms.Widget):
                         opts,
                     )
                 )
-            rows.append(format_html("<tr><th>{}</th>{}</tr>", self.pair_labels.get(p, p), mark_safe("".join(cells))))
+            rows.append(
+                format_html(
+                    '<tr><th scope="row"><span class="pref-pair"><span>{}</span>{}</span></th>{}</tr>',
+                    self.pair_labels.get(p, p),
+                    bulk("Все дни", f"{p}-я пара — все дни"),
+                    mark_safe("".join(cells)),
+                )
+            )
         legend = format_html_join(
             "",
             '<span style="background:{};color:{}">{}</span>',
@@ -114,8 +159,8 @@ class PrefGridWidget(forms.Widget):
             legend,
             head,
             mark_safe("".join(rows)),
-            hidden,
             mark_safe(_SCRIPT % json.dumps({str(k): c for k, c in COLORS.items()})),
+            hidden,
         )
 
     def value_from_datadict(self, data: Any, files: Any, name: str) -> dict[str, int]:

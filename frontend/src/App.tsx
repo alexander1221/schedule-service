@@ -51,6 +51,8 @@ export default function App({ pollMs = 3000 }: { pollMs?: number }) {
   const [busy, setBusy] = useState(false);
 
   const [wishes, setWishes] = useState(false);
+  const prefVersion = useRef(0);
+  const [savingPrefs, setSavingPrefs] = useState(false);
   const [prefs, setPrefs] = useState<Record<string, number> | null>(null);
   const [notice, setNotice] = useState("");
 
@@ -133,6 +135,8 @@ export default function App({ pollMs = 3000 }: { pollMs?: number }) {
   // пожелания преподавателя (режим «Пожелания» в сетке преподавателя)
   const showWishes = wishes && by === "teacher" && !!key;
   useEffect(() => {
+    prefVersion.current++;
+    setSavingPrefs(false);
     setPrefs(null);
     if (!showWishes || !semId) return;
     let current = true;
@@ -143,15 +147,21 @@ export default function App({ pollMs = 3000 }: { pollMs?: number }) {
     return () => { current = false; };
   }, [showWishes, semId, key, fail]);
 
-  const setPref = (slot: string, value: number) => {
-    if (!semId) return;
-    api
-      .setPref(semId, Number(key), slot, value)
-      .then((p) => {
-        setPrefs(p.prefs);
-        setNotice("Пожелание сохранено — оно учтётся при следующем расчёте.");
-      })
-      .catch(fail);
+  const setPref = async (slots: string[], value: number) => {
+    if (!semId || savingPrefs) return;
+    const version = prefVersion.current;
+    setSavingPrefs(true);
+    try {
+      const changes = Object.fromEntries(slots.map((slot) => [slot, value]));
+      const result = await api.setPrefs(semId, Number(key), changes);
+      if (version !== prefVersion.current) return;
+      setPrefs(result.prefs);
+      setNotice("Пожелание сохранено — оно учтётся при следующем расчёте.");
+    } catch (error) {
+      if (version === prefVersion.current) fail(error);
+    } finally {
+      if (version === prefVersion.current) setSavingPrefs(false);
+    }
   };
 
   const approve = async () => {
@@ -379,6 +389,7 @@ export default function App({ pollMs = 3000 }: { pollMs?: number }) {
                 badItems={badItems}
                 prefs={showWishes ? prefs : null}
                 onPref={can("change_teacheravailability") ? setPref : undefined}
+                savingPrefs={savingPrefs}
                 onMove={onMove}
                 onUndo={(entry, day, pair) => setMoves((ms) => undoMove(ms, entry, day, pair))}
               />
