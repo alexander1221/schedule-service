@@ -145,12 +145,19 @@ def export_references(sem: m.Semester | None) -> bytes:
 
         ws = wb.create_sheet(T_AVAIL)
         slots = _slot_titles(sem)
-        write_header(ws, ["ФИО", "Почта", *[t for t, _ in slots]], [30, 26, *[6] * len(slots)])
-        avail = {a.teacher_id: a.prefs for a in sem.availability.all()}
+        write_header(
+            ws,
+            ["ФИО", "Почта", *[t for t, _ in slots], "Режим минимума", "Минимум на площадке"],
+            [30, 26, *[6] * len(slots), 22, 24],
+        )
+        avail = {a.teacher_id: a for a in sem.availability.all()}
         for t in m.Teacher.objects.filter(active=True).order_by("name"):
-            prefs = avail.get(t.pk) or {}
+            availability = avail.get(t.pk) or m.TeacherAvailability()
+            prefs = availability.prefs or {}
             values = [prefs.get(sid, 0) for _, sid in slots]
-            ws.append([t.name, t.email or "", *["онлайн" if v == PREF_ONLINE_ONLY else v or None for v in values]])
+            cells = ["онлайн" if v == PREF_ONLINE_ONLY else v or None for v in values]
+            mode = availability.get_minimum_mode_display()
+            ws.append([t.name, t.email or "", *cells, mode, availability.onsite_minimum])
         finish_sheet(ws)
 
         ws = wb.create_sheet(T_ROOM_BUSY)
@@ -542,6 +549,8 @@ def _subgroups(sem: m.Semester, ws: Worksheet, rep: ImportReport) -> None:
 def _availability(sem: m.Semester, ws: Worksheet, rep: ImportReport) -> None:
     slots = _slot_titles(sem)
     spec = {"ФИО": "name", "Почта": "email", **{t: sid for t, sid in slots}}
+    spec.update({"Режим минимума": "mode", "Минимум на площадке": "minimum"})
+    modes = {norm(label): key for key, label in m.TeacherAvailability.MINIMUM_MODES}
     cols = _cols(ws, rep, spec, ["name"])
     if cols is None:
         return
@@ -581,9 +590,25 @@ def _availability(sem: m.Semester, ws: Worksheet, rep: ImportReport) -> None:
                 prefs[sid] = v
         if bad:
             continue
+        updates: dict[str, Any] = {}
+        if any(sid in cols for _, sid in slots):
+            updates["prefs"] = prefs
+        label = norm(cell_str(g("mode")))
+        if label or cell_str(g("minimum")):
+            mode = modes.get(label)
+            if not mode:
+                rep.errors.append(RowError(ws.title, rown, "Режим минимума", "укажите режим минимума"))
+                continue
+            try:
+                minimum = parse_int(g("minimum"), lo=1, hi=32767, required=mode in ("soft", "hard"))
+                if minimum is not None and mode in ("off", "inherit"):
+                    raise ValueError("для этого режима оставьте число пустым")
+            except (ValueError, OverflowError) as e:
+                rep.errors.append(RowError(ws.title, rown, "Минимум на площадке", str(e)))
+                continue
+            updates.update(minimum_mode=mode, onsite_minimum=minimum)
         obj, created = m.TeacherAvailability.objects.get_or_create(teacher=teacher, semester=sem)
-        changed = obj.prefs != prefs
-        obj.prefs = prefs
+        changed = _set(obj, updates)
         obj.save()
         _upsert(rep, "сетки доступности", obj, created, changed)
 

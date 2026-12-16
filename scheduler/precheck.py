@@ -231,6 +231,19 @@ def precheck(p: Problem) -> list[Finding]:
                 f"У {t.name} {load} пар за двухнедельный цикл, а доступных слотов {2 * cap} (по {cap} в неделю{extra})",
             )
         onsite_cap = sum(min(v, limit) if hard and limit is not None else v for v in onsite_by_day.values())
+        minimum, min_hard = p.teacher_minimum(t.id)
+        if min_hard and minimum and minimum > 1 and onsite_load[t.id]:
+            # Дистанционная пара с бронью аудитории тоже считается приездом.
+            has_booking = any(it.teacher_in_room and t.id in it.teacher_ids for it in p.items)
+            possible = free_by_day if has_booking else onsite_by_day
+            best_day = max(possible.values(), default=0)
+            if hard and limit is not None:
+                best_day = min(best_day, limit)
+            if best_day < minimum:
+                err(
+                    "teacher_min_day",
+                    f"У {t.name} обязательный минимум {minimum} пар на площадке, доступно не более {best_day} в день",
+                )
         if onsite_cap < cap and onsite_load[t.id] > 2 * onsite_cap:
             err(
                 "teacher_onsite_capacity",

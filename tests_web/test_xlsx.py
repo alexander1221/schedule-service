@@ -6,6 +6,7 @@ import pytest
 from openpyxl import load_workbook
 
 from timetable import models as m
+from timetable.services.problem import build_problem
 from timetable.xlsx.references import export_references, import_references
 from timetable.xlsx.workload import COLUMNS, SHEET, export_workload, import_workload
 
@@ -222,3 +223,25 @@ def test_online_permission_round_trip_and_actual_format_in_saved_schedule():
     assert rows[1].cells[1][0].room
     assert rows[1].cells[3][0].room == ""
     assert "онлайн (вместо очного)" in rows[1].cells[3][0].marks
+
+
+def test_personal_minimum_xlsx_and_old_columns(synthetic):
+    sem = synthetic[0]
+    wb = _wb(export_references(sem))
+    ws = wb["Доступность"]
+    t = m.Teacher.objects.get(name=ws.cell(2, 1).value)
+    col = ws.max_column
+    ws.cell(2, col - 1).value = "Обязательно"
+    ws.cell(2, col).value = 3
+    assert import_references(sem, _save(wb), dry_run=False).ok
+    exported = _wb(export_references(sem))["Доступность"]
+    assert exported.cell(2, col - 1).value == "Обязательно"
+    assert exported.cell(2, col).value == 3
+    ws.cell(2, col).value = None
+    assert not import_references(sem, _save(wb), dry_run=False).ok
+    ws.delete_cols(col - 1, 2)
+    assert import_references(sem, _save(wb), dry_run=False).ok
+    av = sem.availability.get(teacher=t)
+    assert (av.minimum_mode, av.onsite_minimum) == ("hard", 3)
+    problem = build_problem(sem)
+    assert problem.teacher_minimum(str(t.pk)) == (3, True)

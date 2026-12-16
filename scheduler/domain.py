@@ -254,6 +254,8 @@ class Teacher:
     preferred_rooms: list[str] = field(default_factory=list)
     free_from_week: dict[str, int] = field(default_factory=dict)
     prefer_free_from_week: dict[str, int] = field(default_factory=dict)
+    minimum_mode: str = "inherit"
+    onsite_minimum: int | None = None
 
 
 @dataclass
@@ -631,6 +633,14 @@ class Problem:
             return [()]
         return [tuple(c) for c in product(*(sorted(v) for _, v in sorted(parts.items())))]
 
+    def teacher_minimum(self, teacher_id: str) -> tuple[int | None, bool]:
+        t = self.teacher_by_id[teacher_id]
+        if t.minimum_mode == "inherit":
+            return self.policy.teacher_min_per_day, self.policy.teacher_min_per_day_hard
+        if t.minimum_mode == "off":
+            return None, False
+        return t.onsite_minimum, t.minimum_mode == "hard"
+
     def teacher_limit(self, teacher_id: str) -> tuple[int | None, bool]:
         t = self.teacher_by_id[teacher_id]
         if t.max_per_day is not None:
@@ -653,15 +663,17 @@ class Problem:
         end = self.semester.final_week
         return number >= 1 and (end is None or number <= end) and (duration is None or number <= duration)
 
-    def hard_daily_minima(self) -> list[tuple[str, str, int, set[str]]]:
+    def period_minima(self) -> list[tuple[str, str, int, set[str]]]:
         """Минимумы, которые нужно повторно проверить после окончания коротких дисциплин."""
         if not any(self.teaching_weeks(it) is not None for it in self.items):
             return []
         rules = []
-        if self.policy.teacher_min_per_day_hard and (self.policy.teacher_min_per_day or 0) > 1:
-            for t in self.teachers:
+        for t in self.teachers:
+            minimum, hard = self.teacher_minimum(t.id)
+            # Сохраняем прежнюю оценку для снимков с общим мягким минимумом.
+            if minimum and minimum > 1 and (hard or t.minimum_mode == "soft"):
                 items = {it.id for it in self.items if it.needs_room and t.id in it.teacher_ids}
-                rules.append(("teacher", t.id, self.policy.teacher_min_per_day or 0, items))
+                rules.append(("teacher", t.id, minimum, items))
         for g in self.groups:
             course = self.course_by_num.get(g.course)
             if course and course.limits.min_per_day_hard and (course.limits.min_per_day or 0) > 1:

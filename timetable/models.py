@@ -347,6 +347,32 @@ class TeacherAvailability(models.Model):
         "Доступность по парам", default=default_pref_grid, blank=True, validators=[validate_teacher_pref_grid]
     )
     submitted_at = models.DateTimeField("заполнено", null=True, blank=True)
+    MINIMUM_MODES = (
+        ("inherit", "По семестру"),
+        ("off", "Отключено"),
+        ("soft", "Желательно"),
+        ("hard", "Обязательно"),
+    )
+    minimum_mode = models.CharField(
+        "минимум в день приезда",
+        max_length=8,
+        choices=MINIMUM_MODES,
+        default="inherit",
+    )
+    onsite_minimum = models.PositiveSmallIntegerField(
+        "минимум пар на площадке",
+        null=True,
+        blank=True,
+        validators=[MinValueValidator(1)],
+        help_text="Для «Желательно» и «Обязательно». Дни без приезда не учитываются.",
+    )
+
+    def clean(self) -> None:
+        super().clean()
+        if self.minimum_mode in ("soft", "hard") and self.onsite_minimum is None:
+            raise ValidationError({"onsite_minimum": "Укажите минимум пар на площадке."})
+        if self.minimum_mode in ("inherit", "off"):
+            self.onsite_minimum = None
 
     class Meta:
         verbose_name = "доступность преподавателя"

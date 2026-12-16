@@ -102,7 +102,7 @@ def build_problem(sem: m.Semester) -> d.Problem:
             )
         )
 
-    avail = {a.teacher_id: a.prefs for a in m.TeacherAvailability.objects.filter(semester=sem)}
+    avail = {a.teacher_id: a for a in m.TeacherAvailability.objects.filter(semester=sem)}
     free_from: dict[int, dict[str, int]] = {}
     preferred_free_from: dict[int, dict[str, int]] = {}
     for rule in m.TeacherFreePeriod.objects.filter(availability__semester=sem).select_related("availability"):
@@ -118,10 +118,12 @@ def build_problem(sem: m.Semester) -> d.Problem:
             str(t.pk),
             t.name,
             t.email or "",
-            dict(avail.get(t.pk) or {}),
+            dict(avail[t.pk].prefs or {}) if t.pk in avail else {},
             t.max_per_day,
             t.max_per_day_hard,
             required_equipment=sorted(e.code for e in t.required_equipment.all()),
+            minimum_mode=avail[t.pk].minimum_mode if t.pk in avail else "inherit",
+            onsite_minimum=avail[t.pk].onsite_minimum if t.pk in avail else None,
             prefer_free_from_week=preferred_free_from.get(t.pk, {}),
             free_from_week=free_from.get(t.pk, {}),
             preferred_rooms=sorted(str(r.pk) for r in t.preferred_rooms.all()),
@@ -365,7 +367,13 @@ def import_problem(p: d.Problem, semester_name: str) -> tuple[m.Semester, IdMap]
         obj.preferred_rooms.set([ids.rooms[r] for r in t.preferred_rooms if r in ids.rooms])
         teachers[t.id] = obj
         ids.teachers[t.id] = obj.pk
-        av = m.TeacherAvailability.objects.create(teacher=obj, semester=sem, prefs=dict(t.prefs))
+        av = m.TeacherAvailability.objects.create(
+            teacher=obj,
+            semester=sem,
+            prefs=dict(t.prefs),
+            minimum_mode=t.minimum_mode,
+            onsite_minimum=t.onsite_minimum,
+        )
         for required, boundaries in [(True, t.free_from_week), (False, t.prefer_free_from_week)]:
             for sid, boundary in boundaries.items():
                 day, pair = map(int, sid.split("-"))

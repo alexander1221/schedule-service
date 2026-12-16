@@ -60,7 +60,15 @@ def test_pref_grid_renders_and_saves(admin_client_ru, synthetic):
     url = reverse("admin:timetable_teacheravailability_change", args=[av.pk])
     html = admin_client_ru.get(url).content.decode()
     assert 'class="pref-grid"' in html and 'name="prefs__1-1"' in html
-    data = {"teacher": av.teacher_id, "semester": av.semester_id, "submitted_at_0": "", "submitted_at_1": ""}
+    assert 'name="minimum_mode"' in html and 'name="onsite_minimum"' in html
+    data = {
+        "teacher": av.teacher_id,
+        "semester": av.semester_id,
+        "submitted_at_0": "",
+        "submitted_at_1": "",
+        "minimum_mode": "soft",
+        "onsite_minimum": "2",
+    }
     for d in av.semester.days:
         for p in av.semester.pair_numbers():
             data[f"prefs__{d}-{p}"] = "0"
@@ -80,6 +88,7 @@ def test_pref_grid_renders_and_saves(admin_client_ru, synthetic):
     assert r.status_code == 302, r.content.decode()[:2000]
     av.refresh_from_db()
     assert av.prefs == {"1-1": -2, "3-4": 2}
+    assert (av.minimum_mode, av.onsite_minimum) == ("soft", 2)
     period = av.free_periods.get()
     assert (period.day, period.pair, period.from_week, period.required) == (3, 5, 9, True)
 

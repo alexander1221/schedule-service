@@ -2,7 +2,9 @@ from datetime import date
 
 from scheduler.criteria import Crit
 from scheduler.domain import Assignment, Pin, Schedule, SyncBlock, Week
+from scheduler.precheck import precheck
 from scheduler.reports import teacher_hours
+from scheduler.serialization import problem_from_dict, problem_to_dict
 from scheduler.validator import validate
 from timetable.export.ics import schedule_ics
 from timetable.services.views import free_rooms, grid
@@ -94,3 +96,44 @@ def test_whole_days_can_be_reserved_for_lessons_finishing_early():
     assert slots_of(result, "long")[0][0].startswith("3-")
     rows = grid(p, result.variants[0].schedule, "teacher", "t1", Week.ODD, 9)
     assert all(not row.cells[0] and not row.cells[2] for row in rows)
+
+
+def test_personal_minimum_after_week_twelve_and_legacy_snapshot():
+    p = tiny(n_teachers=2)
+    p.policy.teacher_min_per_day_hard = True
+    add_item(p, "short", teaching_weeks=12)
+    add_item(p, "long")
+    t = p.teachers[0]
+    t.minimum_mode = "soft"
+    t.onsite_minimum = 2
+    assert p.teacher_minimum("t2") == (2, True)
+    schedule = solve(p).variants[0].schedule
+    report = validate(p, schedule)
+    assert report.ok and report.breakdown[Crit.TEACHER_MIN_DAY] == 2
+    assert problem_from_dict(problem_to_dict(p)).teacher_minimum("t1") == (2, False)
+    data = problem_to_dict(p)
+    for teacher in data["problem"]["teachers"]:
+        del teacher["minimum_mode"], teacher["onsite_minimum"]
+    old = problem_from_dict(data)
+    assert any("неделя 13" in v.message for v in validate(old, schedule).hard)
+    t.minimum_mode = "off"
+    t.onsite_minimum = None
+    assert validate(p, schedule).breakdown.get(Crit.TEACHER_MIN_DAY, 0) == 0
+    p.policy.teacher_min_per_day_hard = False
+    t.minimum_mode = "hard"
+    t.onsite_minimum = 2
+    assert not solve(p).variants
+
+
+def test_personal_minimum_precheck_respects_hard_maximum():
+    p = tiny()
+    add_item(p, "long")
+    t = p.teachers[0]
+    t.minimum_mode = "hard"
+    t.onsite_minimum = 3
+    t.max_per_day = 2
+    t.max_per_day_hard = True
+    assert any(f.code == "teacher_min_day" for f in precheck(p))
+    t.minimum_mode = "soft"
+    assert not any(f.code == "teacher_min_day" for f in precheck(p))
+    assert solve(p).variants
