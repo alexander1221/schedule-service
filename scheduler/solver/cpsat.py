@@ -483,7 +483,7 @@ class _Builder:
 
     def _period_minima(self) -> None:
         p = self.p
-        for kind, key, minimum, items in p.hard_daily_minima():
+        for kind, key, minimum, items in p.period_minima():
             for week in p.later_week_samples(items):
                 k = p.week_parity(week)
                 active = {i for i in items if p.active_in_week(p.item_by_id[i], week)}
@@ -501,8 +501,16 @@ class _Builder:
                             ]
                         if terms:
                             occupied.append(self._or(f"active[{kind},{key},{week},{slot.id}]", terms, exact=True))
-                    for slot_used in occupied:
-                        self.m.add(sum(occupied) >= minimum * slot_used)
+                    if not occupied:
+                        continue
+                    if kind == "teacher" and not p.teacher_minimum(key)[1]:
+                        name = f"later_min[{key},{day},{week}]"
+                        came = self._or(name, occupied, exact=False)
+                        penalty = self._pos(name + "_cost", minimum * came - sum(occupied), minimum)
+                        self.crit[Crit.TEACHER_MIN_DAY].append(penalty)
+                    else:
+                        for slot_used in occupied:
+                            self.m.add(sum(occupied) >= minimum * slot_used)
 
     def _neighbours(self, s: Slot) -> list[Slot]:
         ds = self.p.grid.day_slots(s.day)
@@ -544,10 +552,10 @@ class _Builder:
         cost = self.prof.pref_cost
         for t, units in by_t.items():
             limit, hard = p.teacher_limit(t)
-            t_min = p.policy.teacher_min_per_day
+            t_min, min_hard = p.teacher_minimum(t)
             lit = self._assume(f"tlim:{t}", f"лимит {limit} пар в день у {p.teacher_by_id[t].name}") if hard else None
             min_lit = None
-            if p.policy.teacher_min_per_day_hard and t_min and t_min > 1:
+            if min_hard and t_min and t_min > 1:
                 min_lit = self._assume(f"tmin:{t}", f"минимум {t_min} пар в день приезда у {p.teacher_by_id[t].name}")
             for k in CYCLE_WEEKS:
                 for d in p.grid.days:
@@ -587,7 +595,7 @@ class _Builder:
                     if t_min is not None and t_min > 1 and onsite:
                         came = self._or(f"tcame[{t},{d},{k.value}]", onsite, exact=False)
                         deficit = t_min * came - sum(onsite)
-                        if p.policy.teacher_min_per_day_hard:
+                        if min_hard:
                             self._add(m.add(deficit <= 0), min_lit)
                         else:
                             penalty = self._pos(f"tmin[{t},{d},{k.value}]", deficit, t_min)

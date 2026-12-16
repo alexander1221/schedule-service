@@ -716,8 +716,8 @@ class TeacherFreePeriodInline(admin.TabularInline):
 class TeacherAvailabilityAdmin(PrefGridMixin, admin.ModelAdmin):
     inlines = [TeacherFreePeriodInline]
     pref_fields = ("prefs",)
-    list_display = ["teacher", "semester", "submitted_at", "forbidden", "filled"]
-    list_filter = ["semester", ("submitted_at", admin.EmptyFieldListFilter)]
+    list_display = ["teacher", "semester", "minimum_mode", "onsite_minimum", "submitted_at", "forbidden", "filled"]
+    list_filter = ["semester", "minimum_mode", ("submitted_at", admin.EmptyFieldListFilter)]
     search_fields = ["teacher__name", "teacher__email"]
     autocomplete_fields = ["teacher"]
     list_select_related = ["teacher", "semester"]

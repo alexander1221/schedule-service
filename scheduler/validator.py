@@ -490,8 +490,8 @@ def validate(
                         br[Crit.ROOM_CHANGES] += 1
 
     # преподаватели: окна, лимит в день, «приезд ради одной пары»
-    t_min = p.policy.teacher_min_per_day
     for t in p.teachers:
+        t_min, min_hard = p.teacher_minimum(t.id)
         limit, limit_hard = p.teacher_limit(t.id)
         for k in CYCLE_WEEKS:
             for d in days:
@@ -509,12 +509,12 @@ def validate(
                     onsite = sum(1 for s in ds if (t.id, k, s.id) in t_onsite)
                     if 0 < onsite < t_min:
                         message = f"Приезжает ради {onsite} пар(ы) при минимуме {t_min}: {where}"
-                        if p.policy.teacher_min_per_day_hard:
+                        if min_hard:
                             hard(Violation("teacher_min_day", message))
                         else:
                             add(Crit.TEACHER_MIN_DAY, t_min - onsite, message)
 
-    for kind, entity_id, minimum, member_ids in p.hard_daily_minima():
+    for kind, entity_id, minimum, member_ids in p.period_minima():
         for number in p.later_week_samples(member_ids):
             parity = p.week_parity(number)
             daily: dict[int, set[str]] = defaultdict(set)
@@ -530,7 +530,10 @@ def validate(
                 if len(slots) < minimum:
                     who = p.teacher_by_id[entity_id].name if kind == "teacher" else p.group_by_id[entity_id].name
                     message = f"{who}, неделя {number}, день {day}: {len(slots)} пар при минимуме {minimum}"
-                    hard(Violation(f"{kind}_min_day", message))
+                    if kind == "teacher" and not p.teacher_minimum(entity_id)[1]:
+                        add(Crit.TEACHER_MIN_DAY, minimum - len(slots), message)
+                    else:
+                        hard(Violation(f"{kind}_min_day", message))
 
     # объединения
     for mid in sorted(used_merges):
