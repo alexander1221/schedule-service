@@ -1,0 +1,1629 @@
+[
+  {
+    "seed": 1,
+    "tightness": 0.5,
+    "repeat": 1,
+    "solver_seed": 0,
+    "workers": 2,
+    "time_limit_s": 40.0,
+    "items": 328,
+    "input_sha256": "c3c6442cefd0f80ab050b35ed8464f51b38ca99428326e4e95b800388f51d1eb",
+    "status": "feasible",
+    "first_s": 2.064,
+    "total_s": 40.701,
+    "penalty": 14225,
+    "planted_penalty": 41879,
+    "ratio": 0.33966904653883806,
+    "hard_violations": 0,
+    "objective": 13792.0,
+    "bound": -12110.0,
+    "gap": 1.8780452436194897,
+    "breakdown": {
+      "fmt_online_to_in": 13,
+      "fmt_mixed_day": 19,
+      "teacher_pref": -144,
+      "group_pref": 1338,
+      "group_gaps": 105,
+      "teacher_gaps": 201,
+      "course_max_day": 22,
+      "course_min_day": 9,
+      "course_max_consec": 14,
+      "teacher_max_day": 2,
+      "teacher_min_day": 91,
+      "discipline_spread": 16,
+      "heavy_consec": 11,
+      "room_changes": 226,
+      "room_pref": 69
+    },
+    "planted_breakdown": {
+      "fmt_in_to_online": 22,
+      "fmt_online_to_in": 21,
+      "fmt_mixed_day": 33,
+      "teacher_pref": 588,
+      "group_pref": -645,
+      "group_gaps": 78,
+      "teacher_gaps": 497,
+      "course_min_day": 5,
+      "course_max_consec": 1,
+      "teacher_max_day": 1,
+      "teacher_min_day": 122,
+      "heavy_consec": 8,
+      "room_changes": 387,
+      "room_pref": 164
+    },
+    "diagnostics": [],
+    "process_peak_kib": 731056,
+    "room_cuts": 0,
+    "room_s": 0.0111,
+    "environment": {
+      "revision": "21a395bf1fae31da3fb44a1b35227fb77fafbf59",
+      "source_sha256": "9e5d9188713c54593c7e75d826abdee7cccda596042e5f666e67a5310abd2304",
+      "python": "3.14.4",
+      "ortools": "9.15.6755",
+      "os": "Linux",
+      "machine": "x86_64",
+      "cpus": 12,
+      "affinity": [
+        0,
+        2
+      ],
+      "hash_seed": "0"
+    },
+    "series": 1,
+    "trace_columns": [
+      "since_start_s",
+      "stage",
+      "solutions",
+      "objective",
+      "bound"
+    ],
+    "trace": [
+      [
+        2.064,
+        "первое допустимое",
+        1,
+        null,
+        null
+      ],
+      [
+        4.704,
+        "слоты",
+        1,
+        406553.0,
+        -15391.0
+      ],
+      [
+        10.077,
+        "слоты",
+        20,
+        33208.0,
+        -12630.0
+      ],
+      [
+        14.577,
+        "слоты",
+        40,
+        24821.0,
+        -12438.0
+      ],
+      [
+        17.971,
+        "слоты",
+        60,
+        20619.0,
+        -12298.0
+      ],
+      [
+        24.793,
+        "слоты",
+        80,
+        18278.0,
+        -12185.0
+      ],
+      [
+        29.666,
+        "слоты",
+        100,
+        16067.0,
+        -12110.0
+      ],
+      [
+        37.16,
+        "слоты",
+        120,
+        14277.0,
+        -12110.0
+      ],
+      [
+        39.675,
+        "слоты",
+        127,
+        13792.0,
+        -12110.0
+      ]
+    ]
+  },
+  {
+    "seed": 3,
+    "tightness": 1.0,
+    "repeat": 1,
+    "solver_seed": 0,
+    "workers": 2,
+    "time_limit_s": 40.0,
+    "items": 358,
+    "input_sha256": "59a3a6d223da2fa5b42ac7cafdbe7b4d5a7e120a09ca922d332a83af9dc870c4",
+    "status": "feasible",
+    "first_s": 2.041,
+    "total_s": 40.63,
+    "penalty": 20653,
+    "planted_penalty": 29757,
+    "ratio": 0.6940551802937124,
+    "hard_violations": 0,
+    "objective": 20272.0,
+    "bound": -10381.0,
+    "gap": 1.512085635359116,
+    "breakdown": {
+      "fmt_online_to_in": 10,
+      "fmt_mixed_day": 24,
+      "teacher_pref": 38,
+      "group_pref": 1490,
+      "group_gaps": 187,
+      "teacher_gaps": 277,
+      "course_max_day": 42,
+      "course_min_day": 6,
+      "course_max_consec": 19,
+      "teacher_min_day": 87,
+      "discipline_spread": 29,
+      "heavy_consec": 5,
+      "room_changes": 195,
+      "room_pref": 92
+    },
+    "planted_breakdown": {
+      "fmt_in_to_online": 7,
+      "fmt_online_to_in": 15,
+      "fmt_mixed_day": 31,
+      "teacher_pref": 646,
+      "group_pref": -152,
+      "group_gaps": 138,
+      "teacher_gaps": 483,
+      "course_min_day": 1,
+      "course_max_consec": 5,
+      "teacher_min_day": 114,
+      "discipline_spread": 4,
+      "heavy_consec": 5,
+      "room_changes": 437,
+      "room_pref": 168
+    },
+    "diagnostics": [],
+    "process_peak_kib": 804736,
+    "room_cuts": 0,
+    "room_s": 0.011,
+    "environment": {
+      "revision": "21a395bf1fae31da3fb44a1b35227fb77fafbf59",
+      "source_sha256": "9e5d9188713c54593c7e75d826abdee7cccda596042e5f666e67a5310abd2304",
+      "python": "3.14.4",
+      "ortools": "9.15.6755",
+      "os": "Linux",
+      "machine": "x86_64",
+      "cpus": 12,
+      "affinity": [
+        0,
+        2
+      ],
+      "hash_seed": "0"
+    },
+    "series": 1,
+    "trace_columns": [
+      "since_start_s",
+      "stage",
+      "solutions",
+      "objective",
+      "bound"
+    ],
+    "trace": [
+      [
+        2.041,
+        "первое допустимое",
+        1,
+        null,
+        null
+      ],
+      [
+        4.099,
+        "слоты",
+        1,
+        319165.0,
+        -14300.0
+      ],
+      [
+        7.366,
+        "слоты",
+        20,
+        43951.0,
+        -11648.0
+      ],
+      [
+        11.851,
+        "слоты",
+        40,
+        33202.0,
+        -11648.0
+      ],
+      [
+        16.498,
+        "слоты",
+        60,
+        29812.0,
+        -10489.0
+      ],
+      [
+        20.524,
+        "слоты",
+        80,
+        27480.0,
+        -10489.0
+      ],
+      [
+        26.646,
+        "слоты",
+        100,
+        25334.0,
+        -10489.0
+      ],
+      [
+        33.438,
+        "слоты",
+        120,
+        21599.0,
+        -10489.0
+      ],
+      [
+        39.458,
+        "слоты",
+        140,
+        20604.0,
+        -10381.0
+      ],
+      [
+        40.209,
+        "слоты",
+        144,
+        20272.0,
+        -10381.0
+      ]
+    ]
+  },
+  {
+    "seed": 1,
+    "tightness": 0.5,
+    "repeat": 1,
+    "solver_seed": 0,
+    "workers": 2,
+    "time_limit_s": 40.0,
+    "items": 328,
+    "input_sha256": "c3c6442cefd0f80ab050b35ed8464f51b38ca99428326e4e95b800388f51d1eb",
+    "status": "feasible",
+    "first_s": 2.039,
+    "total_s": 40.817,
+    "penalty": 15934,
+    "planted_penalty": 41879,
+    "ratio": 0.38047708875570097,
+    "hard_violations": 0,
+    "objective": 15632.0,
+    "bound": -12110.0,
+    "gap": 1.7746929375639713,
+    "breakdown": {
+      "fmt_online_to_in": 12,
+      "fmt_mixed_day": 20,
+      "teacher_pref": -106,
+      "group_pref": 1478,
+      "group_gaps": 131,
+      "teacher_gaps": 191,
+      "course_max_day": 30,
+      "course_min_day": 10,
+      "course_max_consec": 13,
+      "teacher_min_day": 95,
+      "discipline_spread": 21,
+      "heavy_consec": 16,
+      "room_changes": 206,
+      "room_pref": 67
+    },
+    "planted_breakdown": {
+      "fmt_in_to_online": 22,
+      "fmt_online_to_in": 21,
+      "fmt_mixed_day": 33,
+      "teacher_pref": 588,
+      "group_pref": -645,
+      "group_gaps": 78,
+      "teacher_gaps": 497,
+      "course_min_day": 5,
+      "course_max_consec": 1,
+      "teacher_max_day": 1,
+      "teacher_min_day": 122,
+      "heavy_consec": 8,
+      "room_changes": 387,
+      "room_pref": 164
+    },
+    "diagnostics": [],
+    "process_peak_kib": 739780,
+    "room_cuts": 0,
+    "room_s": 0.0266,
+    "environment": {
+      "revision": "21a395bf1fae31da3fb44a1b35227fb77fafbf59",
+      "source_sha256": "9e5d9188713c54593c7e75d826abdee7cccda596042e5f666e67a5310abd2304",
+      "python": "3.14.4",
+      "ortools": "9.15.6755",
+      "os": "Linux",
+      "machine": "x86_64",
+      "cpus": 12,
+      "affinity": [
+        0,
+        2
+      ],
+      "hash_seed": "0"
+    },
+    "series": 2,
+    "trace_columns": [
+      "since_start_s",
+      "stage",
+      "solutions",
+      "objective",
+      "bound"
+    ],
+    "trace": [
+      [
+        2.039,
+        "первое допустимое",
+        1,
+        null,
+        null
+      ],
+      [
+        4.584,
+        "слоты",
+        1,
+        406553.0,
+        -15391.0
+      ],
+      [
+        9.45,
+        "слоты",
+        20,
+        33208.0,
+        -12630.0
+      ],
+      [
+        13.586,
+        "слоты",
+        40,
+        26576.0,
+        -12438.0
+      ],
+      [
+        18.396,
+        "слоты",
+        60,
+        20443.0,
+        -12298.0
+      ],
+      [
+        24.598,
+        "слоты",
+        80,
+        18219.0,
+        -12185.0
+      ],
+      [
+        31.21,
+        "слоты",
+        100,
+        16878.0,
+        -12110.0
+      ],
+      [
+        39.032,
+        "слоты",
+        120,
+        15793.0,
+        -12110.0
+      ],
+      [
+        39.864,
+        "слоты",
+        123,
+        15632.0,
+        -12110.0
+      ]
+    ]
+  },
+  {
+    "seed": 3,
+    "tightness": 1.0,
+    "repeat": 1,
+    "solver_seed": 0,
+    "workers": 2,
+    "time_limit_s": 40.0,
+    "items": 358,
+    "input_sha256": "59a3a6d223da2fa5b42ac7cafdbe7b4d5a7e120a09ca922d332a83af9dc870c4",
+    "status": "feasible",
+    "first_s": 2.505,
+    "total_s": 40.762,
+    "penalty": 24659,
+    "planted_penalty": 29757,
+    "ratio": 0.8286789662936452,
+    "hard_violations": 0,
+    "objective": 24196.0,
+    "bound": -10411.0,
+    "gap": 1.4302777318565052,
+    "breakdown": {
+      "fmt_in_to_online": 4,
+      "fmt_online_to_in": 13,
+      "fmt_mixed_day": 24,
+      "teacher_pref": -2,
+      "group_pref": 1327,
+      "group_gaps": 175,
+      "teacher_gaps": 319,
+      "course_max_day": 44,
+      "course_min_day": 11,
+      "course_max_consec": 21,
+      "teacher_min_day": 90,
+      "discipline_spread": 30,
+      "heavy_consec": 6,
+      "room_changes": 217,
+      "room_pref": 87
+    },
+    "planted_breakdown": {
+      "fmt_in_to_online": 7,
+      "fmt_online_to_in": 15,
+      "fmt_mixed_day": 31,
+      "teacher_pref": 646,
+      "group_pref": -152,
+      "group_gaps": 138,
+      "teacher_gaps": 483,
+      "course_min_day": 1,
+      "course_max_consec": 5,
+      "teacher_min_day": 114,
+      "discipline_spread": 4,
+      "heavy_consec": 5,
+      "room_changes": 437,
+      "room_pref": 168
+    },
+    "diagnostics": [],
+    "process_peak_kib": 739780,
+    "room_cuts": 0,
+    "room_s": 0.0106,
+    "environment": {
+      "revision": "21a395bf1fae31da3fb44a1b35227fb77fafbf59",
+      "source_sha256": "9e5d9188713c54593c7e75d826abdee7cccda596042e5f666e67a5310abd2304",
+      "python": "3.14.4",
+      "ortools": "9.15.6755",
+      "os": "Linux",
+      "machine": "x86_64",
+      "cpus": 12,
+      "affinity": [
+        0,
+        2
+      ],
+      "hash_seed": "0"
+    },
+    "series": 2,
+    "trace_columns": [
+      "since_start_s",
+      "stage",
+      "solutions",
+      "objective",
+      "bound"
+    ],
+    "trace": [
+      [
+        2.505,
+        "первое допустимое",
+        1,
+        null,
+        null
+      ],
+      [
+        4.904,
+        "слоты",
+        1,
+        319165.0,
+        -14300.0
+      ],
+      [
+        8.327,
+        "слоты",
+        20,
+        47415.0,
+        -11648.0
+      ],
+      [
+        13.734,
+        "слоты",
+        40,
+        38252.0,
+        -11387.0
+      ],
+      [
+        17.969,
+        "слоты",
+        60,
+        34339.0,
+        -10489.0
+      ],
+      [
+        23.178,
+        "слоты",
+        80,
+        29709.0,
+        -10489.0
+      ],
+      [
+        28.503,
+        "слоты",
+        100,
+        27391.0,
+        -10489.0
+      ],
+      [
+        33.556,
+        "слоты",
+        120,
+        25565.0,
+        -10489.0
+      ],
+      [
+        38.732,
+        "слоты",
+        140,
+        24345.0,
+        -10489.0
+      ],
+      [
+        40.23,
+        "слоты",
+        143,
+        24196.0,
+        -10489.0
+      ]
+    ]
+  },
+  {
+    "seed": 1,
+    "tightness": 0.5,
+    "repeat": 1,
+    "solver_seed": 0,
+    "workers": 2,
+    "time_limit_s": 40.0,
+    "items": 328,
+    "input_sha256": "c3c6442cefd0f80ab050b35ed8464f51b38ca99428326e4e95b800388f51d1eb",
+    "status": "feasible",
+    "first_s": 2.109,
+    "total_s": 40.713,
+    "penalty": 11547,
+    "planted_penalty": 41879,
+    "ratio": 0.2757229160199623,
+    "hard_violations": 0,
+    "objective": 11099.0,
+    "bound": -12110.0,
+    "gap": 2.0910892873231823,
+    "breakdown": {
+      "fmt_online_to_in": 11,
+      "fmt_mixed_day": 23,
+      "teacher_pref": -254,
+      "group_pref": 1273,
+      "group_gaps": 96,
+      "teacher_gaps": 180,
+      "course_max_day": 16,
+      "course_min_day": 8,
+      "course_max_consec": 10,
+      "teacher_min_day": 78,
+      "discipline_spread": 20,
+      "heavy_consec": 7,
+      "room_changes": 241,
+      "room_pref": 69
+    },
+    "planted_breakdown": {
+      "fmt_in_to_online": 22,
+      "fmt_online_to_in": 21,
+      "fmt_mixed_day": 33,
+      "teacher_pref": 588,
+      "group_pref": -645,
+      "group_gaps": 78,
+      "teacher_gaps": 497,
+      "course_min_day": 5,
+      "course_max_consec": 1,
+      "teacher_max_day": 1,
+      "teacher_min_day": 122,
+      "heavy_consec": 8,
+      "room_changes": 387,
+      "room_pref": 164
+    },
+    "diagnostics": [],
+    "process_peak_kib": 735288,
+    "room_cuts": 0,
+    "room_s": 0.0105,
+    "environment": {
+      "revision": "21a395bf1fae31da3fb44a1b35227fb77fafbf59",
+      "source_sha256": "9e5d9188713c54593c7e75d826abdee7cccda596042e5f666e67a5310abd2304",
+      "python": "3.14.4",
+      "ortools": "9.15.6755",
+      "os": "Linux",
+      "machine": "x86_64",
+      "cpus": 12,
+      "affinity": [
+        0,
+        2
+      ],
+      "hash_seed": "0"
+    },
+    "series": 3,
+    "trace_columns": [
+      "since_start_s",
+      "stage",
+      "solutions",
+      "objective",
+      "bound"
+    ],
+    "trace": [
+      [
+        2.109,
+        "первое допустимое",
+        1,
+        null,
+        null
+      ],
+      [
+        4.824,
+        "слоты",
+        1,
+        406553.0,
+        -15391.0
+      ],
+      [
+        10.38,
+        "слоты",
+        20,
+        35226.0,
+        -12630.0
+      ],
+      [
+        15.302,
+        "слоты",
+        40,
+        26415.0,
+        -12438.0
+      ],
+      [
+        18.84,
+        "слоты",
+        60,
+        21581.0,
+        -12298.0
+      ],
+      [
+        23.851,
+        "слоты",
+        80,
+        16005.0,
+        -12185.0
+      ],
+      [
+        30.86,
+        "слоты",
+        100,
+        14230.0,
+        -12110.0
+      ],
+      [
+        36.378,
+        "слоты",
+        120,
+        12092.0,
+        -12110.0
+      ],
+      [
+        39.921,
+        "слоты",
+        135,
+        11099.0,
+        -12110.0
+      ]
+    ]
+  },
+  {
+    "seed": 3,
+    "tightness": 1.0,
+    "repeat": 1,
+    "solver_seed": 0,
+    "workers": 2,
+    "time_limit_s": 40.0,
+    "items": 358,
+    "input_sha256": "59a3a6d223da2fa5b42ac7cafdbe7b4d5a7e120a09ca922d332a83af9dc870c4",
+    "status": "feasible",
+    "first_s": 2.109,
+    "total_s": 40.623,
+    "penalty": 20889,
+    "planted_penalty": 29757,
+    "ratio": 0.7019860873071883,
+    "hard_violations": 0,
+    "objective": 20493.0,
+    "bound": -10381.0,
+    "gap": 1.5065632167081442,
+    "breakdown": {
+      "fmt_online_to_in": 7,
+      "fmt_mixed_day": 26,
+      "teacher_pref": 32,
+      "group_pref": 1433,
+      "group_gaps": 203,
+      "teacher_gaps": 304,
+      "course_max_day": 41,
+      "course_min_day": 4,
+      "course_max_consec": 15,
+      "teacher_min_day": 91,
+      "discipline_spread": 23,
+      "heavy_consec": 3,
+      "room_changes": 204,
+      "room_pref": 89
+    },
+    "planted_breakdown": {
+      "fmt_in_to_online": 7,
+      "fmt_online_to_in": 15,
+      "fmt_mixed_day": 31,
+      "teacher_pref": 646,
+      "group_pref": -152,
+      "group_gaps": 138,
+      "teacher_gaps": 483,
+      "course_min_day": 1,
+      "course_max_consec": 5,
+      "teacher_min_day": 114,
+      "discipline_spread": 4,
+      "heavy_consec": 5,
+      "room_changes": 437,
+      "room_pref": 168
+    },
+    "diagnostics": [],
+    "process_peak_kib": 735288,
+    "room_cuts": 0,
+    "room_s": 0.0107,
+    "environment": {
+      "revision": "21a395bf1fae31da3fb44a1b35227fb77fafbf59",
+      "source_sha256": "9e5d9188713c54593c7e75d826abdee7cccda596042e5f666e67a5310abd2304",
+      "python": "3.14.4",
+      "ortools": "9.15.6755",
+      "os": "Linux",
+      "machine": "x86_64",
+      "cpus": 12,
+      "affinity": [
+        0,
+        2
+      ],
+      "hash_seed": "0"
+    },
+    "series": 3,
+    "trace_columns": [
+      "since_start_s",
+      "stage",
+      "solutions",
+      "objective",
+      "bound"
+    ],
+    "trace": [
+      [
+        2.109,
+        "первое допустимое",
+        1,
+        null,
+        null
+      ],
+      [
+        4.295,
+        "слоты",
+        1,
+        319165.0,
+        -14300.0
+      ],
+      [
+        7.649,
+        "слоты",
+        20,
+        49564.0,
+        -11648.0
+      ],
+      [
+        13.389,
+        "слоты",
+        40,
+        41174.0,
+        -11387.0
+      ],
+      [
+        18.725,
+        "слоты",
+        60,
+        32294.0,
+        -10489.0
+      ],
+      [
+        23.178,
+        "слоты",
+        80,
+        27498.0,
+        -10489.0
+      ],
+      [
+        28.099,
+        "слоты",
+        100,
+        24799.0,
+        -10489.0
+      ],
+      [
+        34.806,
+        "слоты",
+        120,
+        22713.0,
+        -10489.0
+      ],
+      [
+        39.992,
+        "слоты",
+        140,
+        20498.0,
+        -10381.0
+      ],
+      [
+        40.524,
+        "слоты",
+        141,
+        20493.0,
+        -10381.0
+      ]
+    ]
+  },
+  {
+    "seed": 1,
+    "tightness": 0.5,
+    "repeat": 1,
+    "solver_seed": 0,
+    "workers": 8,
+    "time_limit_s": 40.0,
+    "items": 328,
+    "input_sha256": "c3c6442cefd0f80ab050b35ed8464f51b38ca99428326e4e95b800388f51d1eb",
+    "status": "feasible",
+    "first_s": 2.129,
+    "total_s": 40.878,
+    "penalty": 12928,
+    "planted_penalty": 41879,
+    "ratio": 0.30869887055564843,
+    "hard_violations": 0,
+    "objective": 12511.0,
+    "bound": -8276.0,
+    "gap": 1.6614978818639596,
+    "breakdown": {
+      "fmt_online_to_in": 19,
+      "fmt_mixed_day": 30,
+      "teacher_pref": -88,
+      "group_pref": 466,
+      "group_gaps": 119,
+      "teacher_gaps": 223,
+      "course_max_day": 14,
+      "course_min_day": 7,
+      "course_max_consec": 12,
+      "teacher_max_day": 1,
+      "teacher_min_day": 75,
+      "discipline_spread": 16,
+      "heavy_consec": 8,
+      "room_changes": 234,
+      "room_pref": 76
+    },
+    "planted_breakdown": {
+      "fmt_in_to_online": 22,
+      "fmt_online_to_in": 21,
+      "fmt_mixed_day": 33,
+      "teacher_pref": 588,
+      "group_pref": -645,
+      "group_gaps": 78,
+      "teacher_gaps": 497,
+      "course_min_day": 5,
+      "course_max_consec": 1,
+      "teacher_max_day": 1,
+      "teacher_min_day": 122,
+      "heavy_consec": 8,
+      "room_changes": 387,
+      "room_pref": 164
+    },
+    "diagnostics": [],
+    "process_peak_kib": 1772152,
+    "room_cuts": 0,
+    "room_s": 0.0102,
+    "environment": {
+      "revision": "21a395bf1fae31da3fb44a1b35227fb77fafbf59",
+      "source_sha256": "9e5d9188713c54593c7e75d826abdee7cccda596042e5f666e67a5310abd2304",
+      "python": "3.14.4",
+      "ortools": "9.15.6755",
+      "os": "Linux",
+      "machine": "x86_64",
+      "cpus": 12,
+      "affinity": [
+        0,
+        1,
+        2,
+        3,
+        4,
+        5,
+        6,
+        7
+      ],
+      "hash_seed": "0"
+    },
+    "series": 4,
+    "trace_columns": [
+      "since_start_s",
+      "stage",
+      "solutions",
+      "objective",
+      "bound"
+    ],
+    "trace": [
+      [
+        2.129,
+        "первое допустимое",
+        1,
+        null,
+        null
+      ],
+      [
+        4.685,
+        "слоты",
+        1,
+        406553.0,
+        -15391.0
+      ],
+      [
+        9.992,
+        "слоты",
+        20,
+        30842.0,
+        -12630.0
+      ],
+      [
+        15.034,
+        "слоты",
+        40,
+        24911.0,
+        -11288.0
+      ],
+      [
+        19.41,
+        "слоты",
+        60,
+        21751.0,
+        -10280.0
+      ],
+      [
+        25.356,
+        "слоты",
+        80,
+        19856.0,
+        -9187.0
+      ],
+      [
+        31.14,
+        "слоты",
+        100,
+        16397.0,
+        -8654.0
+      ],
+      [
+        39.559,
+        "слоты",
+        120,
+        12819.0,
+        -8556.0
+      ],
+      [
+        40.105,
+        "слоты",
+        123,
+        12511.0,
+        -8276.0
+      ]
+    ]
+  },
+  {
+    "seed": 3,
+    "tightness": 1.0,
+    "repeat": 1,
+    "solver_seed": 0,
+    "workers": 8,
+    "time_limit_s": 40.0,
+    "items": 358,
+    "input_sha256": "59a3a6d223da2fa5b42ac7cafdbe7b4d5a7e120a09ca922d332a83af9dc870c4",
+    "status": "feasible",
+    "first_s": 1.897,
+    "total_s": 40.653,
+    "penalty": 24668,
+    "planted_penalty": 29757,
+    "ratio": 0.8289814161373794,
+    "hard_violations": 0,
+    "objective": 24229.0,
+    "bound": -4244.0,
+    "gap": 1.1751619959552602,
+    "breakdown": {
+      "fmt_online_to_in": 19,
+      "fmt_mixed_day": 26,
+      "teacher_pref": 111,
+      "group_pref": 1629,
+      "group_gaps": 216,
+      "teacher_gaps": 347,
+      "course_max_day": 40,
+      "course_min_day": 7,
+      "course_max_consec": 23,
+      "teacher_max_day": 2,
+      "teacher_min_day": 83,
+      "discipline_spread": 24,
+      "heavy_consec": 9,
+      "room_changes": 217,
+      "room_pref": 89
+    },
+    "planted_breakdown": {
+      "fmt_in_to_online": 7,
+      "fmt_online_to_in": 15,
+      "fmt_mixed_day": 31,
+      "teacher_pref": 646,
+      "group_pref": -152,
+      "group_gaps": 138,
+      "teacher_gaps": 483,
+      "course_min_day": 1,
+      "course_max_consec": 5,
+      "teacher_min_day": 114,
+      "discipline_spread": 4,
+      "heavy_consec": 5,
+      "room_changes": 437,
+      "room_pref": 168
+    },
+    "diagnostics": [],
+    "process_peak_kib": 1772152,
+    "room_cuts": 0,
+    "room_s": 0.0108,
+    "environment": {
+      "revision": "21a395bf1fae31da3fb44a1b35227fb77fafbf59",
+      "source_sha256": "9e5d9188713c54593c7e75d826abdee7cccda596042e5f666e67a5310abd2304",
+      "python": "3.14.4",
+      "ortools": "9.15.6755",
+      "os": "Linux",
+      "machine": "x86_64",
+      "cpus": 12,
+      "affinity": [
+        0,
+        1,
+        2,
+        3,
+        4,
+        5,
+        6,
+        7
+      ],
+      "hash_seed": "0"
+    },
+    "series": 4,
+    "trace_columns": [
+      "since_start_s",
+      "stage",
+      "solutions",
+      "objective",
+      "bound"
+    ],
+    "trace": [
+      [
+        1.897,
+        "первое допустимое",
+        1,
+        null,
+        null
+      ],
+      [
+        3.915,
+        "слоты",
+        1,
+        325472.0,
+        -14300.0
+      ],
+      [
+        8.651,
+        "слоты",
+        20,
+        34086.0,
+        -9861.0
+      ],
+      [
+        15.48,
+        "слоты",
+        40,
+        29931.0,
+        -7997.0
+      ],
+      [
+        22.619,
+        "слоты",
+        60,
+        27151.0,
+        -5844.0
+      ],
+      [
+        30.822,
+        "слоты",
+        80,
+        25077.0,
+        -5173.0
+      ],
+      [
+        40.091,
+        "слоты",
+        96,
+        24229.0,
+        -4340.0
+      ]
+    ]
+  },
+  {
+    "seed": 1,
+    "tightness": 0.5,
+    "repeat": 1,
+    "solver_seed": 17,
+    "workers": 2,
+    "time_limit_s": 40.0,
+    "items": 328,
+    "input_sha256": "c3c6442cefd0f80ab050b35ed8464f51b38ca99428326e4e95b800388f51d1eb",
+    "status": "feasible",
+    "first_s": 2.248,
+    "total_s": 40.775,
+    "penalty": 12941,
+    "planted_penalty": 41879,
+    "ratio": 0.30900928866496336,
+    "hard_violations": 0,
+    "objective": 12659.0,
+    "bound": -12243.0,
+    "gap": 1.9671380045817206,
+    "breakdown": {
+      "fmt_in_to_online": 2,
+      "fmt_online_to_in": 10,
+      "fmt_mixed_day": 27,
+      "teacher_pref": -63,
+      "group_pref": 629,
+      "group_gaps": 93,
+      "teacher_gaps": 190,
+      "course_max_day": 5,
+      "course_min_day": 1,
+      "course_max_consec": 5,
+      "teacher_min_day": 82,
+      "discipline_spread": 24,
+      "heavy_consec": 6,
+      "room_changes": 239,
+      "room_pref": 71
+    },
+    "planted_breakdown": {
+      "fmt_in_to_online": 22,
+      "fmt_online_to_in": 21,
+      "fmt_mixed_day": 33,
+      "teacher_pref": 588,
+      "group_pref": -645,
+      "group_gaps": 78,
+      "teacher_gaps": 497,
+      "course_min_day": 5,
+      "course_max_consec": 1,
+      "teacher_max_day": 1,
+      "teacher_min_day": 122,
+      "heavy_consec": 8,
+      "room_changes": 387,
+      "room_pref": 164
+    },
+    "diagnostics": [],
+    "process_peak_kib": 736668,
+    "room_cuts": 0,
+    "room_s": 0.0103,
+    "environment": {
+      "revision": "21a395bf1fae31da3fb44a1b35227fb77fafbf59",
+      "source_sha256": "9e5d9188713c54593c7e75d826abdee7cccda596042e5f666e67a5310abd2304",
+      "python": "3.14.4",
+      "ortools": "9.15.6755",
+      "os": "Linux",
+      "machine": "x86_64",
+      "cpus": 12,
+      "affinity": [
+        0,
+        2
+      ],
+      "hash_seed": "0"
+    },
+    "series": 5,
+    "trace_columns": [
+      "since_start_s",
+      "stage",
+      "solutions",
+      "objective",
+      "bound"
+    ],
+    "trace": [
+      [
+        2.248,
+        "первое допустимое",
+        1,
+        null,
+        null
+      ],
+      [
+        4.824,
+        "слоты",
+        1,
+        407055.0,
+        -15231.0
+      ],
+      [
+        9.396,
+        "слоты",
+        20,
+        42993.0,
+        -13670.0
+      ],
+      [
+        13.718,
+        "слоты",
+        40,
+        30678.0,
+        -13120.0
+      ],
+      [
+        16.958,
+        "слоты",
+        60,
+        27095.0,
+        -12381.0
+      ],
+      [
+        22.428,
+        "слоты",
+        80,
+        20722.0,
+        -12243.0
+      ],
+      [
+        26.577,
+        "слоты",
+        100,
+        16199.0,
+        -12243.0
+      ],
+      [
+        31.457,
+        "слоты",
+        120,
+        14357.0,
+        -12243.0
+      ],
+      [
+        38.179,
+        "слоты",
+        140,
+        12889.0,
+        -12243.0
+      ],
+      [
+        40.527,
+        "слоты",
+        146,
+        12659.0,
+        -12243.0
+      ]
+    ]
+  },
+  {
+    "seed": 3,
+    "tightness": 1.0,
+    "repeat": 1,
+    "solver_seed": 17,
+    "workers": 2,
+    "time_limit_s": 40.0,
+    "items": 358,
+    "input_sha256": "59a3a6d223da2fa5b42ac7cafdbe7b4d5a7e120a09ca922d332a83af9dc870c4",
+    "status": "feasible",
+    "first_s": 1.558,
+    "total_s": 40.596,
+    "penalty": 23698,
+    "planted_penalty": 29757,
+    "ratio": 0.7963840440904661,
+    "hard_violations": 0,
+    "objective": 23269.0,
+    "bound": -10529.0,
+    "gap": 1.4524904379216983,
+    "breakdown": {
+      "fmt_online_to_in": 17,
+      "fmt_mixed_day": 27,
+      "teacher_pref": 75,
+      "group_pref": 1838,
+      "group_gaps": 219,
+      "teacher_gaps": 321,
+      "course_max_day": 29,
+      "course_min_day": 6,
+      "course_max_consec": 16,
+      "teacher_min_day": 86,
+      "discipline_spread": 20,
+      "room_changes": 170,
+      "room_pref": 88
+    },
+    "planted_breakdown": {
+      "fmt_in_to_online": 7,
+      "fmt_online_to_in": 15,
+      "fmt_mixed_day": 31,
+      "teacher_pref": 646,
+      "group_pref": -152,
+      "group_gaps": 138,
+      "teacher_gaps": 483,
+      "course_min_day": 1,
+      "course_max_consec": 5,
+      "teacher_min_day": 114,
+      "discipline_spread": 4,
+      "heavy_consec": 5,
+      "room_changes": 437,
+      "room_pref": 168
+    },
+    "diagnostics": [],
+    "process_peak_kib": 756680,
+    "room_cuts": 0,
+    "room_s": 0.0113,
+    "environment": {
+      "revision": "21a395bf1fae31da3fb44a1b35227fb77fafbf59",
+      "source_sha256": "9e5d9188713c54593c7e75d826abdee7cccda596042e5f666e67a5310abd2304",
+      "python": "3.14.4",
+      "ortools": "9.15.6755",
+      "os": "Linux",
+      "machine": "x86_64",
+      "cpus": 12,
+      "affinity": [
+        0,
+        2
+      ],
+      "hash_seed": "0"
+    },
+    "series": 5,
+    "trace_columns": [
+      "since_start_s",
+      "stage",
+      "solutions",
+      "objective",
+      "bound"
+    ],
+    "trace": [
+      [
+        1.558,
+        "первое допустимое",
+        1,
+        null,
+        null
+      ],
+      [
+        3.585,
+        "слоты",
+        1,
+        317856.0,
+        -14268.0
+      ],
+      [
+        7.332,
+        "слоты",
+        20,
+        43605.0,
+        -11588.0
+      ],
+      [
+        11.635,
+        "слоты",
+        40,
+        38515.0,
+        -11380.0
+      ],
+      [
+        16.422,
+        "слоты",
+        60,
+        33598.0,
+        -11380.0
+      ],
+      [
+        20.905,
+        "слоты",
+        80,
+        31339.0,
+        -10529.0
+      ],
+      [
+        28.013,
+        "слоты",
+        100,
+        27687.0,
+        -10529.0
+      ],
+      [
+        33.838,
+        "слоты",
+        120,
+        25762.0,
+        -10529.0
+      ],
+      [
+        40.039,
+        "слоты",
+        140,
+        23269.0,
+        -10529.0
+      ]
+    ]
+  },
+  {
+    "seed": 1,
+    "tightness": 0.5,
+    "repeat": 1,
+    "solver_seed": 0,
+    "workers": 1,
+    "time_limit_s": 40.0,
+    "items": 328,
+    "input_sha256": "c3c6442cefd0f80ab050b35ed8464f51b38ca99428326e4e95b800388f51d1eb",
+    "status": "feasible",
+    "first_s": 10.414,
+    "total_s": 40.722,
+    "penalty": 52686,
+    "planted_penalty": 41879,
+    "ratio": 1.2580529621051124,
+    "hard_violations": 0,
+    "objective": 410708.0,
+    "bound": -12115.0,
+    "gap": 1.0294978427495933,
+    "breakdown": {
+      "fmt_in_to_online": 10,
+      "fmt_online_to_in": 19,
+      "fmt_mixed_day": 23,
+      "teacher_pref": 717,
+      "group_pref": 2398,
+      "group_gaps": 419,
+      "teacher_gaps": 545,
+      "course_max_day": 43,
+      "course_min_day": 18,
+      "course_max_consec": 13,
+      "teacher_max_day": 2,
+      "teacher_min_day": 111,
+      "discipline_spread": 30,
+      "heavy_consec": 4,
+      "room_changes": 138,
+      "room_pref": 68
+    },
+    "planted_breakdown": {
+      "fmt_in_to_online": 22,
+      "fmt_online_to_in": 21,
+      "fmt_mixed_day": 33,
+      "teacher_pref": 588,
+      "group_pref": -645,
+      "group_gaps": 78,
+      "teacher_gaps": 497,
+      "course_min_day": 5,
+      "course_max_consec": 1,
+      "teacher_max_day": 1,
+      "teacher_min_day": 122,
+      "heavy_consec": 8,
+      "room_changes": 387,
+      "room_pref": 164
+    },
+    "diagnostics": [],
+    "process_peak_kib": 529236,
+    "room_cuts": 0,
+    "room_s": 0.0111,
+    "environment": {
+      "revision": "21a395bf1fae31da3fb44a1b35227fb77fafbf59",
+      "source_sha256": "9e5d9188713c54593c7e75d826abdee7cccda596042e5f666e67a5310abd2304",
+      "python": "3.14.4",
+      "ortools": "9.15.6755",
+      "os": "Linux",
+      "machine": "x86_64",
+      "cpus": 12,
+      "affinity": [
+        0
+      ],
+      "hash_seed": "0"
+    },
+    "series": 6,
+    "trace_columns": [
+      "since_start_s",
+      "stage",
+      "solutions",
+      "objective",
+      "bound"
+    ],
+    "trace": [
+      [
+        10.414,
+        "первое допустимое",
+        1,
+        null,
+        null
+      ],
+      [
+        13.025,
+        "слоты",
+        1,
+        410764.0,
+        -15391.0
+      ],
+      [
+        23.125,
+        "слоты",
+        2,
+        410708.0,
+        -12957.0
+      ]
+    ]
+  },
+  {
+    "seed": 3,
+    "tightness": 1.0,
+    "repeat": 1,
+    "solver_seed": 0,
+    "workers": 1,
+    "time_limit_s": 40.0,
+    "items": 358,
+    "input_sha256": "59a3a6d223da2fa5b42ac7cafdbe7b4d5a7e120a09ca922d332a83af9dc870c4",
+    "status": "unknown",
+    "first_s": null,
+    "total_s": 40.655,
+    "penalty": null,
+    "planted_penalty": 29757,
+    "ratio": null,
+    "hard_violations": null,
+    "objective": null,
+    "bound": null,
+    "gap": null,
+    "breakdown": {},
+    "planted_breakdown": {
+      "fmt_in_to_online": 7,
+      "fmt_online_to_in": 15,
+      "fmt_mixed_day": 31,
+      "teacher_pref": 646,
+      "group_pref": -152,
+      "group_gaps": 138,
+      "teacher_gaps": 483,
+      "course_min_day": 1,
+      "course_max_consec": 5,
+      "teacher_min_day": 114,
+      "discipline_spread": 4,
+      "heavy_consec": 5,
+      "room_changes": 437,
+      "room_pref": 168
+    },
+    "diagnostics": [
+      "За отведённое время не найдено ни одного допустимого расписания. Увеличьте лимит времени или ослабьте ограничения."
+    ],
+    "process_peak_kib": 529236,
+    "room_cuts": null,
+    "room_s": null,
+    "environment": {
+      "revision": "21a395bf1fae31da3fb44a1b35227fb77fafbf59",
+      "source_sha256": "9e5d9188713c54593c7e75d826abdee7cccda596042e5f666e67a5310abd2304",
+      "python": "3.14.4",
+      "ortools": "9.15.6755",
+      "os": "Linux",
+      "machine": "x86_64",
+      "cpus": 12,
+      "affinity": [
+        0
+      ],
+      "hash_seed": "0"
+    },
+    "series": 6,
+    "trace_columns": [
+      "since_start_s",
+      "stage",
+      "solutions",
+      "objective",
+      "bound"
+    ],
+    "trace": []
+  }
+]
