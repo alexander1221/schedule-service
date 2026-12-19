@@ -552,6 +552,12 @@ class _Builder:
         cost = self.prof.pref_cost
         for t, units in by_t.items():
             t_min, min_hard = p.teacher_minimum(t)
+            consecutive, required_run = p.teacher_consecutive_limit(t)
+            run_lit = None
+            if required_run and consecutive is not None:
+                run_lit = self._assume(
+                    f"tcons:{t}", f"максимум {consecutive} пар подряд у {p.teacher_by_id[t].name}"
+                )
             limits = {day: p.teacher_limit(t, day) for day in p.grid.days}
             assumptions = {
                 day: self._assume(f"tlim:{t}:{day}", f"{DAY_NAMES[day]}: максимум {n} пар у {p.teacher_by_id[t].name}")
@@ -589,6 +595,17 @@ class _Builder:
                                     self.crit[Crit.TEACHER_PREF].append(cost.get(-1, 0) * u.o[(s.id, k)])
                         occ.append(expr)
                     self._gaps(Crit.TEACHER_GAPS, f"t{t}{d}{k}", occ)
+                    if consecutive is not None:
+                        for i in range(len(occ) - consecutive):
+                            window = occ[i : i + consecutive + 1]
+                            if any(isinstance(x, int) and x == 0 for x in window):
+                                continue
+                            if required_run:
+                                self._add(m.add(sum(window) <= consecutive), run_lit)
+                            else:
+                                name = f"tcons[{t},{d},{k},{i}]"
+                                penalty = self._pos(name, sum(window) - consecutive, 1)
+                                self.crit[Crit.TEACHER_MAX_CONSEC].append(penalty)
                     if limit is not None and any(not isinstance(e, int) for e in occ):
                         if hard:
                             self._add(m.add(sum(occ) <= limit), assumptions[d])

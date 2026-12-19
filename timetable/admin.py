@@ -176,6 +176,8 @@ class SemesterAdmin(admin.ModelAdmin):
                     "heavy_max_consecutive",
                     "teacher_max_per_day",
                     "teacher_max_per_day_hard",
+                    "teacher_max_consecutive",
+                    "teacher_max_consecutive_hard",
                     "teacher_min_per_day",
                     "teacher_min_per_day_hard",
                     "hours_per_pair",
@@ -771,7 +773,7 @@ class TeacherAvailabilityAdmin(PrefGridMixin, admin.ModelAdmin):
     inlines = [TeacherFreePeriodInline]
     pref_fields = ("prefs",)
     list_display = ["teacher", "semester", "minimum_mode", "onsite_minimum", "submitted_at", "forbidden", "filled"]
-    list_filter = ["semester", "minimum_mode", ("submitted_at", admin.EmptyFieldListFilter)]
+    list_filter = ["semester", "consecutive_mode", "minimum_mode", ("submitted_at", admin.EmptyFieldListFilter)]
     search_fields = ["teacher__name", "teacher__email"]
     autocomplete_fields = ["teacher"]
     list_select_related = ["teacher", "semester"]

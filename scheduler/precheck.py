@@ -39,6 +39,18 @@ def _iname(p: Problem, it: WorkloadItem) -> str:
     return f"«{d.name if d else it.discipline_id}» ({groups or it.id})"
 
 
+def _day_capacity(p: Problem, teacher: str, day: int, fmt: Format, consecutive: int | None) -> int:
+    # В каждом непрерывном отрезке пропускаем каждую (N+1)-ю доступную пару.
+    count = streak = 0
+    for slot in p.grid.day_slots(day):
+        if not p.teacher_available(teacher, slot.id, fmt) or streak == consecutive:
+            streak = 0
+            continue
+        count += 1
+        streak += 1
+    return count
+
+
 def precheck(p: Problem) -> list[Finding]:
     out: list[Finding] = []
 
@@ -214,14 +226,11 @@ def precheck(p: Problem) -> list[Finding]:
         load = load_t.get(t.id, 0)
         if not load:
             continue
-        free_by_day: dict[int, int] = defaultdict(int)
-        onsite_by_day: dict[int, int] = defaultdict(int)
-        for s in slots:
-            if p.teacher_available(t.id, s.id, Format.IN_PERSON):
-                onsite_by_day[s.day] += 1
-            if p.teacher_available(t.id, s.id, Format.ONLINE):
-                free_by_day[s.day] += 1
-        avail = sum(free_by_day.values())
+        consecutive, required_run = p.teacher_consecutive_limit(t.id)
+        bound = consecutive if required_run else None
+        free_by_day = {d: _day_capacity(p, t.id, d, Format.ONLINE, bound) for d in p.grid.days}
+        onsite_by_day = {d: _day_capacity(p, t.id, d, Format.IN_PERSON, bound) for d in p.grid.days}
+        avail = sum(p.teacher_available(t.id, s.id, Format.ONLINE) for s in slots)
         for day in free_by_day:
             limit, hard = p.teacher_limit(t.id, day)
             if hard and limit is not None:
@@ -230,6 +239,8 @@ def precheck(p: Problem) -> list[Finding]:
         cap = sum(free_by_day.values())
         if load > 2 * cap:
             extra = " с учётом дневных лимитов" if cap < avail else ""
+            if bound is not None and cap < avail:
+                extra += f", максимум {bound} пар подряд"
             err(
                 "teacher_capacity",
                 f"У {t.name} {load} пар за двухнедельный цикл, а доступных слотов {2 * cap} (по {cap} в неделю{extra})",
