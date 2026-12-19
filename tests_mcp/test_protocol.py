@@ -46,6 +46,7 @@ EXPECTED = {
     "stop_run",
     "variants",
     "compare_variants",
+    "gap_report",
     "check_move",
     "free_rooms",
 }

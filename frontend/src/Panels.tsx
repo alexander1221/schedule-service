@@ -1,4 +1,5 @@
 // Боковые панели: черновик переносов с проверкой, ход расчёта, сравнение вариантов.
+import { api } from "./api";
 import { useState } from "react";
 import type { CheckResult, Diff, Move, Run, Variant, Violation } from "./types";
 
@@ -211,6 +212,48 @@ export function DiffPanel(props: {
           )}
         </div>
       )}
+    </section>
+  );
+}
+
+export function GapPanel({ variantId, draft, check }: { variantId: number; draft: boolean; check: CheckResult | null }) {
+  const [base, setBase] = useState<CheckResult | null>(null);
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState("");
+  const [query, setQuery] = useState("");
+  const rows = (draft ? check : base)?.gaps;
+  const filtered = rows?.filter(g => g.name.toLowerCase().includes(query.trim().toLowerCase()));
+  async function load() {
+    setLoading(true);
+    setError("");
+    try {
+      setBase(await api.check(variantId, []));
+    } catch (e) {
+      setError(String(e));
+    } finally {
+      setLoading(false);
+    }
+  }
+  return (
+    <section className="panel" aria-label="Окна">
+      <details>
+        <summary>Окна{draft ? " после переносов" : ""}</summary>
+        {!draft && !base && <button type="button" disabled={loading} onClick={load}>Показать окна</button>}
+        {!draft && error && <p role="alert">{error}</p>}
+        {filtered && <>
+          <p className="muted">По одной неделе каждой чётности за период. Обед входит во время ожидания.</p>
+          <label>Группа или преподаватель <input value={query} onChange={e => setQuery(e.target.value)} /></label>
+          <p>Найдено окон в срезах — {filtered.length}</p>
+          <ol style={{ maxHeight: "22rem", overflowY: "auto" }}>
+            {filtered.map((g, i) => <li key={i}>
+              <strong>{g.name}</strong> · неделя {g.week_number} ({WEEKS[g.parity]}), {DAYS[g.day]},
+              между парами {g.after_pair} и {g.before_pair} — {g.minutes} мин
+              {g.lunch_minutes > 0 && ` (включая обед ${g.lunch_minutes} мин)`}
+              <div className="muted">За день — {g.day_count}, за неделю — {g.week_count}</div>
+            </li>)}
+          </ol>
+        </>}
+      </details>
     </section>
   );
 }
