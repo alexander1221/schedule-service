@@ -265,6 +265,10 @@ class Teacher:
     weekday_limits: dict[int, DayLimit] = field(default_factory=dict)
     consecutive_mode: str = "inherit"
     max_consecutive: int | None = None
+    min_visit_days: int | None = None
+    min_visit_days_hard: bool = False
+    max_visit_days: int | None = None
+    max_visit_days_hard: bool = False
 
 
 @dataclass
@@ -684,6 +688,18 @@ class Problem:
         duration = self.teaching_weeks(item)
         end = self.semester.final_week
         return number >= 1 and (end is None or number <= end) and (duration is None or number <= duration)
+
+    def visit_periods(self, teacher: Teacher) -> list[tuple[int, set[str]]]:
+        """Одна неделя каждой чётности при каждом изменении нагрузки на площадке."""
+        if teacher.min_visit_days is None and teacher.max_visit_days is None:
+            return []
+        items = {it.id for it in self.items if it.needs_room and teacher.id in it.teacher_ids}
+        periods = []
+        for number in sorted({1, 2, *self.later_week_samples(items)}):
+            active = {i for i in items if self.active_in_week(self.item_by_id[i], number)}
+            if active:
+                periods.append((number, active))
+        return periods
 
     def period_minima(self) -> list[tuple[str, str, int, set[str]]]:
         """Минимумы, которые нужно повторно проверить после окончания коротких дисциплин."""

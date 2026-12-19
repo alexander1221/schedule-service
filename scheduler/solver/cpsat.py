@@ -551,6 +551,7 @@ class _Builder:
                 by_t[t].append(u)
         cost = self.prof.pref_cost
         for t, units in by_t.items():
+            self._visit_days(t, units)
             t_min, min_hard = p.teacher_minimum(t)
             consecutive, required_run = p.teacher_consecutive_limit(t)
             run_lit = None
@@ -620,6 +621,43 @@ class _Builder:
                         else:
                             penalty = self._pos(f"tmin[{t},{d},{k.value}]", deficit, t_min)
                             self.crit[Crit.TEACHER_MIN_DAY].append(penalty)
+
+    def _visit_days(self, teacher_id: str, units: list[Unit]) -> None:
+        p = self.p
+        teacher = p.teacher_by_id[teacher_id]
+        for week, active in p.visit_periods(teacher):
+            parity = p.week_parity(week)
+            key = f"visits[{teacher_id},{week}]"
+            members = [(u, it) for u in units for it in u.items if it.id in active]
+            planned: list[Expr] = []
+            visits: list[Expr] = []
+            for day in p.grid.days:
+                onsite: list[Expr] = []
+                for slot in p.grid.day_slots(day):
+                    for u, it in members:
+                        if (slot.id, parity) in u.o:
+                            planned.append(u.o[slot.id, parity])
+                            onsite.append(u.attending(it, slot.id, parity))
+                if onsite:
+                    visits.append(self._or(f"{key}:{day}", onsite, exact=True))
+            if not planned:
+                continue
+            total = sum(visits)
+            low, high = teacher.min_visit_days, teacher.max_visit_days
+            if low is not None:
+                # Перевод пары в онлайн не должен отключать обязательный минимум.
+                deficit = low * self._or(key + ":planned", planned, exact=True) - total
+                if teacher.min_visit_days_hard:
+                    lit = self._assume(key + ":min", f"{teacher.name}, неделя {week}: минимум дней приезда {low}")
+                    self._add(self.m.add(deficit <= 0), lit)
+                else:
+                    self.crit[Crit.TEACHER_MIN_VISITS].append(self._pos(key + ":min", deficit, low))
+            if high is not None:
+                if teacher.max_visit_days_hard:
+                    lit = self._assume(key + ":max", f"{teacher.name}, неделя {week}: максимум дней приезда {high}")
+                    self._add(self.m.add(total <= high), lit)
+                else:
+                    self.crit[Crit.TEACHER_MAX_VISITS].append(self._pos(key + ":max", total - high, len(visits)))
 
     def _gaps(self, crit: Crit, key: str, busy: list[Expr]) -> None:
         """Окна: свободные пары между первой и последней занятой (нижние границы)."""

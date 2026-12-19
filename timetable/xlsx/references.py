@@ -40,6 +40,10 @@ from .common import (
 )
 
 T_TEACHERS, T_DISC, T_RTYPES, T_ROOMS = "Преподаватели", "Дисциплины", "Типы аудиторий", "Аудитории"
+VISIT_COLUMNS = {
+    "min_visit_days": ("Минимум дней приезда", "Режим минимума дней"),
+    "max_visit_days": ("Максимум дней приезда", "Режим максимума дней"),
+}
 T_GROUPS, T_SUBGROUPS, T_AVAIL = "Группы", "Подгруппы", "Доступность"
 T_EQUIP, T_ROOM_BUSY = "Оборудование", "Занятость аудиторий"
 T_SITES = "Площадки"
@@ -147,11 +151,12 @@ def export_references(sem: m.Semester | None) -> bytes:
         slots = _slot_titles(sem)
         limit_cols = _limit_columns(sem)
         labels = dict(m.TeacherAvailability.LIMIT_MODES)
-        individual = ["Режим пар подряд", "Максимум подряд", "Режим минимума", "Минимум на площадке"]
+        individual = [label for pair in VISIT_COLUMNS.values() for label in pair]
+        individual.extend(["Режим пар подряд", "Максимум подряд", "Режим минимума", "Минимум на площадке"])
         write_header(
             ws,
             ["ФИО", "Почта", *[t for t, _ in slots], *limit_cols, *individual],
-            [30, 26, *[6] * len(slots), *[22] * len(limit_cols), 22, 22, 22, 24],
+            [30, 26, *[6] * len(slots), *[22] * len(limit_cols), *[24] * len(individual)],
         )
         avail = {a.teacher_id: a for a in sem.availability.all()}
         for t in m.Teacher.objects.filter(active=True).order_by("name"):
@@ -163,6 +168,11 @@ def export_references(sem: m.Semester | None) -> bytes:
             for day in sem.days:
                 cells.append(labels[availability.limit_mode(day)])
                 cells.append(availability.weekday_limits.get(str(day), {}).get("maximum"))
+            for field in VISIT_COLUMNS:
+                count = getattr(availability, field)
+                required = getattr(availability, field + "_hard")
+                status = "off" if count is None else ("hard" if required else "soft")
+                cells.extend([count, labels[status]])
             cells.extend([availability.get_consecutive_mode_display(), availability.max_consecutive])
             ws.append([t.name, t.email or "", *cells, mode, availability.onsite_minimum])
         finish_sheet(ws)
@@ -566,6 +576,9 @@ def _availability(sem: m.Semester, ws: Worksheet, rep: ImportReport) -> None:
     spec = {"ФИО": "name", "Почта": "email", **{t: sid for t, sid in slots}}
     spec.update({"Режим минимума": "mode", "Минимум на площадке": "minimum"})
     spec.update({"Режим пар подряд": "consecutive_mode", "Максимум подряд": "max_consecutive"})
+    for field, (title, mode_title) in VISIT_COLUMNS.items():
+        spec[title] = field
+        spec[mode_title] = field + "_mode"
     spec.update(_limit_columns(sem))
     limit_modes = {norm(label): key for key, label in m.TeacherAvailability.LIMIT_MODES}
     modes = {norm(label): key for key, label in m.TeacherAvailability.MINIMUM_MODES}
@@ -663,7 +676,36 @@ def _availability(sem: m.Semester, ws: Worksheet, rep: ImportReport) -> None:
         if bad:
             continue
         updates["weekday_limits"] = limits
+        for field, (title, mode_title) in VISIT_COLUMNS.items():
+            raw_count = g(field)
+            label = norm(g(field + "_mode"))
+            if not label and not cell_str(raw_count):
+                continue
+            status = limit_modes.get(label)
+            if status not in ("off", "soft", "hard"):
+                message = "ожидается Отключено, Желательно или Обязательно"
+                rep.errors.append(RowError(ws.title, rown, mode_title, message))
+                bad = True
+                continue
+            try:
+                lo = 1 if field == "min_visit_days" else 0
+                count = parse_int(raw_count, lo=lo, hi=6, required=status != "off")
+                if status == "off" and count is not None:
+                    raise ValueError("при отключённом ограничении оставьте число пустым")
+            except (ValueError, OverflowError) as e:
+                rep.errors.append(RowError(ws.title, rown, title, str(e)))
+                bad = True
+                continue
+            updates[field] = count
+            updates[field + "_hard"] = status == "hard"
+        if bad:
+            continue
         changed = _set(obj, updates)
+        errors = obj.visit_errors()
+        if errors:
+            for field, message in errors.items():
+                rep.errors.append(RowError(ws.title, rown, VISIT_COLUMNS[field][0], message))
+            continue
         obj.save()
         _upsert(rep, "сетки доступности", obj, created, changed)
 

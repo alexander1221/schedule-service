@@ -377,6 +377,33 @@ class TeacherAvailability(models.Model):
         ("soft", "Желательно"),
         ("hard", "Обязательно"),
     )
+    min_visit_days = models.PositiveSmallIntegerField(
+        "минимум дней приезда в неделю",
+        null=True,
+        blank=True,
+        validators=[MinValueValidator(1), MaxValueValidator(6)],
+        help_text="Пусто — без минимума. Только для недель с нагрузкой на площадке.",
+    )
+    min_visit_days_hard = models.BooleanField("обязательный минимум дней приезда", default=False)
+    max_visit_days = models.PositiveSmallIntegerField(
+        "максимум дней приезда в неделю",
+        null=True,
+        blank=True,
+        validators=[MaxValueValidator(6)],
+        help_text="Пусто — без максимума. Ноль с обязательным ограничением исключает приезды.",
+    )
+    max_visit_days_hard = models.BooleanField("обязательный максимум дней приезда", default=False)
+
+    def visit_errors(self) -> dict[str, str]:
+        low, high = self.min_visit_days, self.max_visit_days
+        if low is not None and high is not None and low > high:
+            return {"max_visit_days": "Максимум дней приезда не может быть меньше минимума."}
+        if low is None and self.min_visit_days_hard:
+            return {"min_visit_days": "Укажите обязательный минимум дней приезда."}
+        if high is None and self.max_visit_days_hard:
+            return {"max_visit_days": "Укажите обязательный максимум дней приезда."}
+        return {}
+
     consecutive_mode = models.CharField(
         "режим ограничения пар подряд",
         max_length=8,
@@ -406,7 +433,7 @@ class TeacherAvailability(models.Model):
 
     def clean(self) -> None:
         super().clean()
-        errors = {}
+        errors = self.visit_errors()
         if self.minimum_mode in ("soft", "hard") and self.onsite_minimum is None:
             errors["onsite_minimum"] = "Укажите минимум пар на площадке."
         if self.minimum_mode in ("inherit", "off"):
