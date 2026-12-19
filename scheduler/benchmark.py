@@ -14,6 +14,7 @@ from importlib.metadata import version
 from pathlib import Path
 from typing import Any
 
+from .gaps import gap_metrics
 from .generator import GenParams, generate
 from .serialization import problem_to_dict
 from .solver import CpSatSolver, Progress, SolveParams
@@ -82,6 +83,8 @@ def measure(seed: int, tight: float, params: SolveParams, repeat: int) -> dict[s
         total_s=round(elapsed, 3),
         penalty=v.total if v else None,
         planted_penalty=planted.total,
+        waiting=gap_metrics(g.problem, v.schedule.assignments) if v else None,
+        planted_waiting=gap_metrics(g.problem, g.planted.assignments),
         ratio=v.total / planted.total if v and planted.total else None,
         hard_violations=len(report.hard) if report else None,
         objective=v.objective if v else None,

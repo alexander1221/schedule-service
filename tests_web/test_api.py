@@ -860,3 +860,22 @@ def test_scenario_digest_before_teacher_allowances():
     assert source == problem_to_dict(p)
     p.teachers[0].forbid_allowances = True
     assert digest(source) != digest(problem_to_dict(p))
+
+
+def test_gap_clients(variant, dispatcher, monkeypatch, capsys, local_transport):
+    import json
+
+    from mcp_server.client import ApiClient
+    from mcp_server.service_cli import main
+    from mcp_server.tools import make_tools
+
+    _, token = ApiToken.issue(dispatcher, "CLI")
+    monkeypatch.setenv("RASPISANIE_TOKEN", token)
+    client = ApiClient(local_transport, token)
+    rows = client.post(f"/variants/{variant.pk}/check", {"moves": []})["gaps"]
+    assert rows and all(g["minutes"] > 0 for g in rows)
+    capsys.readouterr()
+    assert main(["--server", local_transport, "--json", "gaps", str(variant.pk)]) == 0
+    assert json.loads(capsys.readouterr().out) == rows
+    tools = {t.name: t.fn for t in make_tools(client)}
+    assert f"{rows[0]['minutes']} мин" in tools["gap_report"](variant.pk)

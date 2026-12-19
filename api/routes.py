@@ -22,6 +22,7 @@ from scheduler.compare import diff_schedules
 from scheduler.criteria import LABELS
 from scheduler.criteria import Crit as CritEnum
 from scheduler.domain import PREF_ONLINE_ONLY, Assignment, Schedule, Week
+from scheduler.gaps import schedule_gaps
 from scheduler.precheck import precheck
 from scheduler.validator import Report, validate
 from timetable import models as m
@@ -520,7 +521,9 @@ def variant_check(request: HttpRequest, variant_id: int, body: s.CheckIn):  # ty
             a.item_id, a.week, f"{mv.to_day}-{mv.to_pair}", room, a.teacher_remote, a.online_fallback
         )
     rep = validate(problem, Schedule(assignments, meta=sched.meta)) if body.moves else base
-    return s.CheckOut(**_report(rep), base_total=base.total, delta=rep.total - base.total)
+    return s.CheckOut(
+        **_report(rep), gaps=schedule_gaps(problem, assignments), base_total=base.total, delta=rep.total - base.total
+    )
 
 
 @api.get(

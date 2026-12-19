@@ -1,0 +1,94 @@
+"""Окна в реальном времени по составам студентов и периодам нагрузки."""
+
+from collections import defaultdict
+from dataclasses import dataclass
+from itertools import pairwise
+
+from .domain import Assignment, Problem, Slot, weeks_of
+
+
+@dataclass(frozen=True)
+class Gap:
+    kind: str
+    entity_id: str
+    name: str
+    subgroups: tuple[str, ...]
+    week_number: int
+    parity: str
+    day: int
+    after_pair: int
+    before_pair: int
+    minutes: int
+    lunch_minutes: int
+
+
+def schedule_gaps(p: Problem, assignments: list[Assignment]) -> list[Gap]:
+    """По одному срезу каждой чётности при изменении состава занятий."""
+    audiences: dict[tuple[str, str, tuple[str, ...]], list[Assignment]] = defaultdict(list)
+    for a in assignments:
+        item = p.item_by_id.get(a.item_id)
+        if not item or a.slot_id not in p.grid.slot_by_id:
+            continue
+        for tid in item.teacher_ids:
+            audiences["teacher", tid, ()].append(a)
+        whole, subs = p.occupancy(item)
+        for gid in set(whole) | {p.subgroup_by_id[s].group_id for s in subs}:
+            for cell in p.group_cells(gid):
+                if gid in whole or set(subs).intersection(cell):
+                    audiences["group", gid, cell].append(a)
+
+    gaps = []
+    for (kind, key, cell), rows in sorted(audiences.items()):
+        name = p.teacher_by_id[key].name if kind == "teacher" else p.group_by_id[key].name
+        if cell:
+            name += " · " + " / ".join(p.subgroup_by_id[s].name for s in cell)
+        ids = {a.item_id for a in rows}
+        for number in sorted({1, 2, *p.later_week_samples(ids)}):
+            parity = p.week_parity(number)
+            days: dict[int, set[Slot]] = defaultdict(set)
+            for a in rows:
+                if parity in weeks_of(a.week) and p.active_in_week(p.item_by_id[a.item_id], number):
+                    slot = p.grid.slot_by_id[a.slot_id]
+                    days[slot.day].add(slot)
+            for day, slots in sorted(days.items()):
+                for left, right in pairwise(sorted(slots, key=lambda s: s.index)):
+                    if right.index == left.index + 1:
+                        continue
+                    # В сетке нет метки обеда. Показываем только стандартный
+                    # интервал, если это действительно перемена сетки.
+                    lunch = sum(
+                        b.start_min - a.end_min
+                        for a, b in pairwise(p.grid.day_slots(day))
+                        if left.index <= a.index < b.index <= right.index and (a.end_min, b.start_min) == (860, 900)
+                    )
+                    gaps.append(
+                        Gap(
+                            kind,
+                            key,
+                            name,
+                            cell,
+                            number,
+                            parity.value,
+                            day,
+                            left.pair,
+                            right.pair,
+                            right.start_min - left.end_min,
+                            lunch,
+                        )
+                    )
+    return gaps
+
+
+def gap_metrics(p: Problem, assignments: list[Assignment]) -> dict[str, dict[str, int]]:
+    """Обезличенные суммы по срезам, без ФИО и названий групп."""
+    gaps = schedule_gaps(p, assignments)
+    result = {}
+    for kind in ("teacher", "group"):
+        rows = [g for g in gaps if g.kind == kind]
+        result[kind] = dict(
+            count=len(rows),
+            minutes=sum(g.minutes for g in rows),
+            longest=max((g.minutes for g in rows), default=0),
+            with_lunch=sum(g.lunch_minutes > 0 for g in rows),
+        )
+    return result

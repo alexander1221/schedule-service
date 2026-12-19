@@ -103,6 +103,7 @@ export interface Prefs {
 }
 
 export interface CheckResult {
+  gaps: { name: string; week_number: number; parity: string; day: number; after_pair: number; before_pair: number; minutes: number; lunch_minutes: number }[];
   ok: boolean;
   hard: Violation[];
   warnings: Violation[];

@@ -12,7 +12,7 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Any, Literal
 
-from .calculations import describe, run_parameters, scenario_text, start_run
+from .calculations import describe, gaps_text, run_parameters, scenario_text, start_run
 from .client import ApiClient, ApiError
 
 DAYS = {1: "Пн", 2: "Вт", 3: "Ср", 4: "Чт", 5: "Пт", 6: "Сб"}
@@ -317,6 +317,12 @@ def make_tools(api: ApiClient) -> list[ToolSpec]:
             out.append(line)
         return "\n".join(out)
 
+    def gap_report(variant_id: int, offset: int = 0, limit: int = 30) -> str:
+        """Окна преподавателей и составов групп по периодам в минутах с обедом."""
+        rows = api.post(f"/variants/{variant_id}/check", {"moves": []})["gaps"]
+        start = max(offset, 0)
+        return f"Всего окон в срезах {len(rows)}.\n" + gaps_text(rows[start : start + max(1, min(limit, 100))])
+
     def compare_variants(variant_id: int, against_variant_id: int | None = None, limit: int = 15) -> str:
         """Что изменилось в варианте по сравнению с другим (по умолчанию — с эталоном пересборки или утверждённым):
         переносы, смены аудиторий, кого затронуло."""
@@ -391,6 +397,7 @@ def make_tools(api: ApiClient) -> list[ToolSpec]:
         ToolSpec(run_status, "Ход расчёта"),
         ToolSpec(stop_run, "Остановить расчёт", read_only=False),
         ToolSpec(variants, "Варианты расписания"),
+        ToolSpec(gap_report, "Окна расписания"),
         ToolSpec(compare_variants, "Сравнить варианты"),
         ToolSpec(check_move, "Проверить перенос"),
         ToolSpec(free_rooms, "Свободные аудитории"),

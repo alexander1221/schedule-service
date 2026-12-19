@@ -28,6 +28,8 @@ def test_benchmark_repeats_same_input_and_uses_independent_seed(monkeypatch, tmp
     assert a["solver_seed"] == 0 and a["seed"] == 3 and a["tightness"] == 1.0
     assert a["hard_violations"] == 0 and a["room_cuts"] == 0 and a["room_s"] >= 0
     assert a["progress"] and a["total_s"] >= a["first_s"]
+    assert a["waiting"] == a["planted_waiting"]
+    assert a["waiting"]["teacher"]["minutes"] == 0
     assert a["environment"]["ortools"]
 
 

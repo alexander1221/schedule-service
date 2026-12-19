@@ -79,3 +79,15 @@ def scenario_text(item: dict[str, Any]) -> str:
         lines.append(f"{run['created_at']}{changed}")
         lines.append(describe(run))
     return "\n".join(lines)
+
+
+def gaps_text(rows: list[dict[str, Any]]) -> str:
+    return (
+        "\n".join(
+            f"{g['name']} · неделя {g['week_number']} ({'чётная' if g['parity'] == 'even' else 'нечётная'}), "
+            f"день {g['day']}, между парами {g['after_pair']} и {g['before_pair']} — "
+            f"{g['minutes']} мин (обед {g['lunch_minutes']} мин)"
+            for g in rows
+        )
+        or "Окон нет."
+    )
