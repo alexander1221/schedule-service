@@ -2,7 +2,7 @@ import { Calculation } from "./Calculation";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ApiError, api } from "./api";
 import { addMove, applyMoves, undoMove } from "./moves";
-import { DiffPanel, MovesPanel, RunPanel } from "./Panels";
+import { GapPanel, DiffPanel, MovesPanel, RunPanel } from "./Panels";
 import { ScheduleGrid } from "./ScheduleGrid";
 import type {
   CheckResult,
@@ -411,6 +411,7 @@ export default function App({ pollMs = 3000 }: { pollMs?: number }) {
             )}
           </main>
           <aside>
+            <GapPanel key={variant.id} variantId={variant.id} draft={moves.length > 0} check={checking || checkError ? null : check} />
             <MovesPanel
               moves={moves}
               labels={labels}

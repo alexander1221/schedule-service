@@ -118,6 +118,7 @@ function mockApi(opts: { me401?: boolean; draft?: boolean; rebuildConflict?: boo
     }
     if (p === "/variants/7/check")
       return json(200, {
+        gaps: [{ name: "1ИТ1 · А", week_number: 3, parity: "odd", day: 2, after_pair: 2, before_pair: 4, minutes: 140, lunch_minutes: 40, day_count: 1, week_count: 2 }],
         ok: false,
         hard: [
           { code: "teacher_conflict", message: "Иванова А.А.: Вт 2 — занята", slot: "2-2", week: "odd", items: [5] },
@@ -451,4 +452,15 @@ test("индивидуальное правило сохраняет день, �
   expect(calls.find(c => c.method === "POST")?.body).toMatchObject({teacher_allowances: [teacherContract]});
   fireEvent.click(screen.getByText("Удалить отступление"));
   expect(screen.getByText("Запустить строгий расчёт")).toBeTruthy();
+});
+
+test("окно подгруппы включает обед", async () => {
+  mockApi();
+  render(<App />);
+  await lesson();
+  fireEvent.click(screen.getByText("Окна"));
+  fireEvent.click(screen.getByRole("button", { name: "Показать окна" }));
+  await screen.findByText(/140 мин \(включая обед 40 мин\)/);
+  fireEvent.change(screen.getByLabelText("Группа или преподаватель"), { target: { value: "Петров" } });
+  expect(screen.queryByText(/140 мин/)).toBeNull();
 });

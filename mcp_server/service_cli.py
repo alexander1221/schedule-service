@@ -7,7 +7,7 @@ import sys
 from typing import Any
 from urllib.parse import urlsplit
 
-from .calculations import describe, scenario_text, start_run
+from .calculations import describe, gaps_text, scenario_text, start_run
 from .client import ApiClient, ApiError
 
 
@@ -35,6 +35,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--server", required=True)
     parser.add_argument("--json", action="store_true")
     commands = parser.add_subparsers(dest="action", required=True)
+    commands.add_parser("gaps").add_argument("id", type=int)
     start = commands.add_parser("start")
     start.add_argument("semester", type=int)
     commands.add_parser("scenarios").add_argument("semester", type=int)
@@ -85,6 +86,10 @@ def main(argv: list[str] | None = None) -> int:
         if not token:
             raise ApiError("Задайте RASPISANIE_TOKEN")
         api = ApiClient(args.server, token)
+        if args.action == "gaps":
+            rows = api.post(f"/variants/{args.id}/check", {"moves": []})["gaps"]
+            print(json.dumps(rows, ensure_ascii=False) if args.json else gaps_text(rows))
+            return 0
         if args.action == "scenarios":
             items = api.get(f"/semesters/{args.semester}/scenarios")
             print(
