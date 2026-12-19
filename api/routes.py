@@ -209,7 +209,8 @@ def teacher_prefs_patch(request: HttpRequest, sem_id: int, teacher_id: int, body
         setattr(av, field, prefs)
         av.save(update_fields=[field])
         changes = [f"{k}: {v:+d}" for k, v in body.set.items()] + [f"{k}: сброс" for k in body.reset]
-        log_change(request, av, f"Пожелания ({body.week}) " + ", ".join(changes))
+        suffix = {"both": "", "odd": " (нечётная неделя)", "even": " (чётная неделя)"}[body.week]
+        log_change(request, av, f"Пожелания{suffix} " + ", ".join(changes))
     return _prefs_out(sem, t, av)
 
 

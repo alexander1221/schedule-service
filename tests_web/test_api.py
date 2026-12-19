@@ -295,6 +295,11 @@ def test_changes_are_logged_with_token_name(api, synthetic):
     msgs = [e.change_message for e in LogEntry.objects.order_by("pk")]
     assert msgs[0].startswith("Пожелания 5-4: -2 — через API, токен «тест»")
     assert "Расчёт поставлен в очередь" in msgs[1] and "Остановка расчёта" in msgs[2]
+    url = f"{API}/semesters/{sem.pk}/teachers/{t.pk}/prefs"
+    for week, label in (("odd", "нечётная"), ("even", "чётная")):
+        assert jpatch(api, url, {"week": week, "set": {"5-4": 0}}).status_code == 200
+        message = LogEntry.objects.latest("pk").change_message
+        assert message.startswith(f"Пожелания ({label} неделя) 5-4: +0 — через API, токен «тест»")
     assert all(e.user.email == "disp@college.example" for e in LogEntry.objects.all())
 
 
