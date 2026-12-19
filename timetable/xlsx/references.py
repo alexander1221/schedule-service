@@ -145,10 +145,12 @@ def export_references(sem: m.Semester | None) -> bytes:
 
         ws = wb.create_sheet(T_AVAIL)
         slots = _slot_titles(sem)
+        limit_cols = _limit_columns(sem)
+        labels = dict(m.TeacherAvailability.LIMIT_MODES)
         write_header(
             ws,
-            ["ФИО", "Почта", *[t for t, _ in slots], "Режим минимума", "Минимум на площадке"],
-            [30, 26, *[6] * len(slots), 22, 24],
+            ["ФИО", "Почта", *[t for t, _ in slots], *limit_cols, "Режим минимума", "Минимум на площадке"],
+            [30, 26, *[6] * len(slots), *[22] * len(limit_cols), 22, 24],
         )
         avail = {a.teacher_id: a for a in sem.availability.all()}
         for t in m.Teacher.objects.filter(active=True).order_by("name"):
@@ -157,6 +159,9 @@ def export_references(sem: m.Semester | None) -> bytes:
             values = [prefs.get(sid, 0) for _, sid in slots]
             cells = ["онлайн" if v == PREF_ONLINE_ONLY else v or None for v in values]
             mode = availability.get_minimum_mode_display()
+            for day in sem.days:
+                cells.append(labels[availability.limit_mode(day)])
+                cells.append(availability.weekday_limits.get(str(day), {}).get("maximum"))
             ws.append([t.name, t.email or "", *cells, mode, availability.onsite_minimum])
         finish_sheet(ws)
 
@@ -546,10 +551,20 @@ def _subgroups(sem: m.Semester, ws: Worksheet, rep: ImportReport) -> None:
         _upsert(rep, "подгруппы", obj, created, changed)
 
 
+def _limit_columns(sem: m.Semester) -> dict[str, str]:
+    columns = {}
+    for d in sem.days:
+        columns[f"{DAY_NAMES[d]} режим максимума"] = f"mode_{d}"
+        columns[f"{DAY_NAMES[d]} максимум"] = f"maximum_{d}"
+    return columns
+
+
 def _availability(sem: m.Semester, ws: Worksheet, rep: ImportReport) -> None:
     slots = _slot_titles(sem)
     spec = {"ФИО": "name", "Почта": "email", **{t: sid for t, sid in slots}}
     spec.update({"Режим минимума": "mode", "Минимум на площадке": "minimum"})
+    spec.update(_limit_columns(sem))
+    limit_modes = {norm(label): key for key, label in m.TeacherAvailability.LIMIT_MODES}
     modes = {norm(label): key for key, label in m.TeacherAvailability.MINIMUM_MODES}
     cols = _cols(ws, rep, spec, ["name"])
     if cols is None:
@@ -608,6 +623,29 @@ def _availability(sem: m.Semester, ws: Worksheet, rep: ImportReport) -> None:
                 continue
             updates.update(minimum_mode=mode, onsite_minimum=minimum)
         obj, created = m.TeacherAvailability.objects.get_or_create(teacher=teacher, semester=sem)
+        limits = obj.weekday_limits.copy()
+        for day in sem.days:
+            mode_label = norm(cell_str(g(f"mode_{day}")))
+            raw_max = g(f"maximum_{day}")
+            if not mode_label and not cell_str(raw_max):
+                continue
+            rule = limit_modes.get(mode_label)
+            try:
+                if not rule:
+                    raise ValueError("укажите режим максимума")
+                maximum = parse_int(raw_max, lo=0, hi=32767, required=rule in ("soft", "hard"))
+                if maximum is not None and rule in ("off", "inherit"):
+                    raise ValueError("для этого режима оставьте число пустым")
+                if rule == "inherit":
+                    limits.pop(str(day), None)
+                else:
+                    limits[str(day)] = {"maximum": maximum, "hard": rule == "hard"}
+            except (ValueError, OverflowError) as e:
+                rep.errors.append(RowError(ws.title, rown, f"{DAY_NAMES[day]} максимум", str(e)))
+                bad = True
+        if bad:
+            continue
+        updates["weekday_limits"] = limits
         changed = _set(obj, updates)
         obj.save()
         _upsert(rep, "сетки доступности", obj, created, changed)

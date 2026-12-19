@@ -239,6 +239,12 @@ class Subgroup:
     partition: str = "default"
 
 
+@dataclass(frozen=True)
+class DayLimit:
+    maximum: int | None = None  # None отключает лимит только для этого дня
+    hard: bool = False
+
+
 @dataclass
 class Teacher:
     id: str
@@ -256,6 +262,7 @@ class Teacher:
     prefer_free_from_week: dict[str, int] = field(default_factory=dict)
     minimum_mode: str = "inherit"
     onsite_minimum: int | None = None
+    weekday_limits: dict[int, DayLimit] = field(default_factory=dict)
 
 
 @dataclass
@@ -641,8 +648,11 @@ class Problem:
             return None, False
         return t.onsite_minimum, t.minimum_mode == "hard"
 
-    def teacher_limit(self, teacher_id: str) -> tuple[int | None, bool]:
+    def teacher_limit(self, teacher_id: str, day: int) -> tuple[int | None, bool]:
         t = self.teacher_by_id[teacher_id]
+        if day in t.weekday_limits:
+            rule = t.weekday_limits[day]
+            return rule.maximum, rule.hard
         if t.max_per_day is not None:
             return t.max_per_day, t.max_per_day_hard
         return self.policy.teacher_max_per_day, self.policy.teacher_max_per_day_hard

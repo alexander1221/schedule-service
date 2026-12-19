@@ -347,6 +347,22 @@ class TeacherAvailability(models.Model):
         "Доступность по парам", default=default_pref_grid, blank=True, validators=[validate_teacher_pref_grid]
     )
     submitted_at = models.DateTimeField("заполнено", null=True, blank=True)
+    LIMIT_MODES = (
+        ("inherit", "Наследовать"),
+        ("off", "Отключено"),
+        ("soft", "Желательно"),
+        ("hard", "Обязательно"),
+    )
+
+    def limit_mode(self, day: int) -> str:
+        rule = self.weekday_limits.get(str(day))
+        if rule is None:
+            return "inherit"
+        if rule["maximum"] is None:
+            return "off"
+        return "hard" if rule["hard"] else "soft"
+
+    weekday_limits = models.JSONField("максимумы по дням", default=dict, blank=True, editable=False)
     MINIMUM_MODES = (
         ("inherit", "По семестру"),
         ("off", "Отключено"),

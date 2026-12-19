@@ -712,8 +712,62 @@ class TeacherFreePeriodInline(admin.TabularInline):
     extra = 0
 
 
+class AvailabilityForm(forms.ModelForm):
+    class Meta:
+        model = m.TeacherAvailability
+        fields = "__all__"
+
+    def __init__(self, *args: Any, **kwargs: Any):
+        super().__init__(*args, **kwargs)
+        if "prefs" not in self.fields:
+            return
+        grid = self.fields["prefs"].widget
+        if not isinstance(grid, PrefGridWidget):
+            return
+        for day in grid.days:
+            rule = self.instance.weekday_limits.get(str(day), {})
+            label = f"{DAY_NAMES[day]} — максимум пар"
+            self.fields[f"maximum_{day}"] = forms.IntegerField(
+                required=False,
+                min_value=0,
+                max_value=32767,
+                initial=rule.get("maximum"),
+                widget=forms.NumberInput(attrs={"aria-label": label, "style": "width:5em"}),
+            )
+            self.fields[f"mode_{day}"] = forms.ChoiceField(
+                choices=m.TeacherAvailability.LIMIT_MODES,
+                initial=self.instance.limit_mode(day),
+                required=False,
+                widget=forms.Select(attrs={"aria-label": f"{DAY_NAMES[day]} — режим максимума", "data-day": day}),
+            )
+        grid.limit_rows = [
+            ("Максимум пар", [self[f"maximum_{d}"] for d in grid.days]),
+            ("Режим", [self[f"mode_{d}"] for d in grid.days]),
+        ]
+
+    def clean(self) -> dict[str, Any]:
+        data = super().clean()
+        limits = self.instance.weekday_limits.copy()
+        for day in DAY_NAMES:
+            mode = data.get(f"mode_{day}")
+            if not mode:
+                continue
+            maximum = data.get(f"maximum_{day}")
+            if mode == "inherit":
+                limits.pop(str(day), None)
+            elif mode == "off":
+                limits[str(day)] = {"maximum": None, "hard": False}
+            elif maximum is None:
+                self.add_error(f"maximum_{day}", "Укажите максимум.")
+            else:
+                limits[str(day)] = {"maximum": maximum, "hard": mode == "hard"}
+        self.instance.weekday_limits = limits
+        return data
+
+
 @admin.register(m.TeacherAvailability)
 class TeacherAvailabilityAdmin(PrefGridMixin, admin.ModelAdmin):
+    form = AvailabilityForm
     inlines = [TeacherFreePeriodInline]
     pref_fields = ("prefs",)
     list_display = ["teacher", "semester", "minimum_mode", "onsite_minimum", "submitted_at", "forbidden", "filled"]

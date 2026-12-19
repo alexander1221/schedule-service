@@ -492,9 +492,9 @@ def validate(
     # преподаватели: окна, лимит в день, «приезд ради одной пары»
     for t in p.teachers:
         t_min, min_hard = p.teacher_minimum(t.id)
-        limit, limit_hard = p.teacher_limit(t.id)
         for k in CYCLE_WEEKS:
             for d in days:
+                limit, limit_hard = p.teacher_limit(t.id, d)
                 ds = day_slots[d]
                 idx = [i for i, s in enumerate(ds) if t_busy.get((t.id, k, s.id))]
                 where = f"{t.name}, {DAY_NAMES[d]} ({WEEK_RU[k]})"

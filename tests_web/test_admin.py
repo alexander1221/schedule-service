@@ -82,6 +82,9 @@ def test_pref_grid_renders_and_saves(admin_client_ru, synthetic):
         "submitted_at_1": "",
         "minimum_mode": "soft",
         "onsite_minimum": "2",
+        "mode_3": "hard",
+        "maximum_3": "4",
+        "mode_4": "off",
     }
     for d in av.semester.days:
         for p in av.semester.pair_numbers():
@@ -101,10 +104,17 @@ def test_pref_grid_renders_and_saves(admin_client_ru, synthetic):
     r = admin_client_ru.post(url, data)
     assert r.status_code == 302, r.content.decode()[:2000]
     av.refresh_from_db()
+    assert av.weekday_limits == {"3": {"maximum": 4, "hard": True}, "4": {"maximum": None, "hard": False}}
     assert av.prefs == {"1-1": -2, "3-4": 2}
     assert (av.minimum_mode, av.onsite_minimum) == ("soft", 2)
     period = av.free_periods.get()
     assert (period.day, period.pair, period.from_week, period.required) == (3, 5, 9, True)
+    assert 'name="maximum_3"' in html and 'name="mode_3"' in html
+    data["maximum_3"] = ""
+    response = admin_client_ru.post(url, data)
+    assert response.status_code == 200 and "Укажите максимум" in response.content.decode()
+    av.refresh_from_db()
+    assert av.weekday_limits["3"]["maximum"] == 4
 
 
 def test_precheck_and_downloads(admin_client_ru, synthetic):

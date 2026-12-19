@@ -551,14 +551,19 @@ class _Builder:
                 by_t[t].append(u)
         cost = self.prof.pref_cost
         for t, units in by_t.items():
-            limit, hard = p.teacher_limit(t)
             t_min, min_hard = p.teacher_minimum(t)
-            lit = self._assume(f"tlim:{t}", f"лимит {limit} пар в день у {p.teacher_by_id[t].name}") if hard else None
+            limits = {day: p.teacher_limit(t, day) for day in p.grid.days}
+            assumptions = {
+                day: self._assume(f"tlim:{t}:{day}", f"{DAY_NAMES[day]}: максимум {n} пар у {p.teacher_by_id[t].name}")
+                for day, (n, required) in limits.items()
+                if required and n is not None
+            }
             min_lit = None
             if min_hard and t_min and t_min > 1:
                 min_lit = self._assume(f"tmin:{t}", f"минимум {t_min} пар в день приезда у {p.teacher_by_id[t].name}")
             for k in CYCLE_WEEKS:
                 for d in p.grid.days:
+                    limit, hard = limits[d]
                     occ: list[Expr] = []
                     onsite: list[Expr] = []
                     for s in p.grid.day_slots(d):
@@ -586,7 +591,7 @@ class _Builder:
                     self._gaps(Crit.TEACHER_GAPS, f"t{t}{d}{k}", occ)
                     if limit is not None and any(not isinstance(e, int) for e in occ):
                         if hard:
-                            self._add(m.add(sum(occ) <= limit), lit)
+                            self._add(m.add(sum(occ) <= limit), assumptions[d])
                         else:
                             self.crit[Crit.TEACHER_MAX_DAY].append(
                                 self._pos(f"tmax[{t},{d},{k}]", sum(occ) - limit, len(occ))

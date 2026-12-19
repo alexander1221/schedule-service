@@ -46,6 +46,16 @@ _SCRIPT = """
   s.style.background=on?c:'';s.style.color=on?'#111':'';}
  const grid=document.currentScript.previousElementSibling;
  grid.querySelectorAll('.pref-cell').forEach(paint);
+ grid.querySelectorAll('select[data-day]').forEach(mode=>{
+  const input=grid.querySelector('input[name="maximum_'+mode.dataset.day+'"]');
+  if(!input)return;
+  function sync(){
+   input.disabled=mode.value==='inherit'||mode.value==='off';
+   input.required=!input.disabled;
+  }
+  mode.addEventListener('change',sync);
+  sync();
+ });
  grid.addEventListener('change',event=>{
   const source=event.target;
   if(source.matches('.pref-cell')){paint(source);return;}
@@ -80,6 +90,7 @@ class PrefGridWidget(forms.Widget):
         self.pairs = pairs or [1, 2, 3, 4, 5, 6, 7]
         self.pair_labels = pair_labels or {}  # «1 · 09:30–11:00» вместо «1» (страница преподавателя)
         self.disabled = disabled
+        self.limit_rows: list[tuple[str, list[Any]]] = []
         self.scale = [*SCALE, (PREF_ONLINE_ONLY, "Онлайн — только онлайн")] if teacher else SCALE
 
     def format_value(self, value: Any) -> dict[str, int]:
@@ -142,6 +153,9 @@ class PrefGridWidget(forms.Widget):
                     mark_safe("".join(cells)),
                 )
             )
+        for title, fields in self.limit_rows:
+            cells_html = format_html_join("", "<td>{}{}</td>", ((f.errors, f) for f in fields))
+            rows.append(format_html('<tr><th scope="row">{}</th>{}</tr>', title, cells_html))
         legend = format_html_join(
             "",
             '<span style="background:{};color:{}">{}</span>',

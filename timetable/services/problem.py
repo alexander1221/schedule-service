@@ -8,7 +8,7 @@
 from __future__ import annotations
 
 import datetime as dt
-from dataclasses import dataclass, field
+from dataclasses import asdict, dataclass, field
 
 from django.db import transaction
 
@@ -113,6 +113,9 @@ def build_problem(sem: m.Semester) -> d.Problem:
             sid = d.slot_id(rule.day, pair)
             bounds[sid] = min(bounds.get(sid, rule.from_week), rule.from_week)
     blocked = {a.room_id: a.blocked for a in m.RoomAvailability.objects.filter(semester=sem)}
+    weekday_limits = {
+        pk: {int(day): d.DayLimit(**rule) for day, rule in av.weekday_limits.items()} for pk, av in avail.items()
+    }
     teachers = [
         d.Teacher(
             str(t.pk),
@@ -122,6 +125,7 @@ def build_problem(sem: m.Semester) -> d.Problem:
             t.max_per_day,
             t.max_per_day_hard,
             required_equipment=sorted(e.code for e in t.required_equipment.all()),
+            weekday_limits=weekday_limits.get(t.pk, {}),
             minimum_mode=avail[t.pk].minimum_mode if t.pk in avail else "inherit",
             onsite_minimum=avail[t.pk].onsite_minimum if t.pk in avail else None,
             prefer_free_from_week=preferred_free_from.get(t.pk, {}),
@@ -371,6 +375,7 @@ def import_problem(p: d.Problem, semester_name: str) -> tuple[m.Semester, IdMap]
             teacher=obj,
             semester=sem,
             prefs=dict(t.prefs),
+            weekday_limits={str(day): asdict(rule) for day, rule in t.weekday_limits.items()},
             minimum_mode=t.minimum_mode,
             onsite_minimum=t.onsite_minimum,
         )
