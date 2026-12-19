@@ -117,7 +117,21 @@ class VisitAllowanceIn(Schema, extra="forbid"):
     minimum: int = Field(VISIT_FLOOR, ge=VISIT_FLOOR, le=VISIT_FLOOR, strict=True, description=VISIT_MINIMUM.unit)
 
 
+class TeacherAllowanceIn(Schema, extra="forbid"):
+    rule: Literal[
+        "teacher_min_day", "teacher_max_day", "teacher_max_consec", "teacher_min_visits", "teacher_max_visits"
+    ]
+    teacher_id: str | None = Field(None, pattern=r"^[1-9][0-9]*$")
+    department: str | None = Field(None, max_length=150, pattern=r"\S")
+    day: int | None = Field(None, ge=1, le=6, strict=True)
+    parity: WeekIn = "both"
+    from_week: int = Field(1, ge=1, strict=True)
+    to_week: int | None = Field(None, ge=1, strict=True)
+    deviation: int = Field(1, ge=1, le=2, strict=True)
+
+
 class RunIn(Schema, extra="forbid"):
+    teacher_allowances: list[TeacherAllowanceIn] = Field(default_factory=list, max_length=100)
     visit_allowance: VisitAllowanceIn | None = None
     time_limit_s: int = Field(300, ge=10, le=7200, description="время на один вариант, с")
     variants: int = Field(3, ge=1, le=10)
@@ -138,7 +152,13 @@ class VisitDeparture(Schema):
     actual: int
 
 
+class TeacherDeparture(VisitDeparture):
+    rule: str
+    day: int | None
+
+
 class RunOut(Schema):
+    teacher_allowances: list[TeacherAllowanceIn]
     scenario_id: int | None
     scenario_revision: int | None
     solver_version: str
@@ -147,7 +167,7 @@ class RunOut(Schema):
     min_diff: int
     name_prefix: str
     visit_allowance: VisitAllowanceIn | None
-    departures: dict[str, list[VisitDeparture]]
+    departures: dict[str, list[TeacherDeparture | VisitDeparture]]
     id: int
     semester_id: int
     status: str = Field(description="queued | running | done | failed | cancelled")

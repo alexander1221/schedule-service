@@ -13,6 +13,7 @@ from collections import defaultdict
 from dataclasses import dataclass
 from typing import Any
 
+from . import teacher_limits as tl
 from .domain import (
     CYCLE_WEEKS,
     DAY_NAMES,
@@ -236,17 +237,24 @@ def precheck(p: Problem) -> list[Finding]:
             continue
         consecutive, required_run = p.teacher_consecutive_limit(t.id)
         bound = consecutive if required_run else None
-        free = {k: {d: _day_capacity(p, t.id, d, Format.ONLINE, k, bound) for d in p.grid.days} for k in CYCLE_WEEKS}
-        onsite = {
-            k: {d: _day_capacity(p, t.id, d, Format.IN_PERSON, k, bound) for d in p.grid.days} for k in CYCLE_WEEKS
-        }
+        scoped = tl.TeacherLimits(p, t.id)
+
+        free: dict[Week, dict[int, int]] = {}
+        onsite: dict[Week, dict[int, int]] = {}
+        for k in CYCLE_WEEKS:
+            free[k], onsite[k] = {}, {}
+            for d in p.grid.days:
+                run = scoped.bound(tl.CONSEC, bound, scoped.first(k), d) if bound is not None else None
+                free[k][d] = _day_capacity(p, t.id, d, Format.ONLINE, k, run)
+                onsite[k][d] = _day_capacity(p, t.id, d, Format.IN_PERSON, k, run)
         avail = sum(p.teacher_available(t.id, s.id, Format.ONLINE, k) for s in slots for k in CYCLE_WEEKS)
         for day in p.grid.days:
             limit, hard = p.teacher_limit(t.id, day)
             if hard and limit is not None:
                 for k in CYCLE_WEEKS:
-                    free[k][day] = min(free[k][day], limit)
-                    onsite[k][day] = min(onsite[k][day], limit)
+                    daily = scoped.bound(tl.MAX_DAY, limit, scoped.first(k), day)
+                    free[k][day] = min(free[k][day], daily)
+                    onsite[k][day] = min(onsite[k][day], daily)
         odd_cap, even_cap = (sum(free[k].values()) for k in CYCLE_WEEKS)
         cap = odd_cap + even_cap
         if load > cap:
@@ -263,7 +271,10 @@ def precheck(p: Problem) -> list[Finding]:
         if low is not None and high is not None and low > high:
             err("visit_range", f"У {t.name} минимум дней приезда {low} больше максимума {high}")
         if high is not None and t.max_visit_days_hard:
-            visit_cap = sum(sum(sorted(days.values(), reverse=True)[:high]) for days in onsite.values())
+            visit_cap = sum(
+                sum(sorted(days.values(), reverse=True)[: scoped.bound(tl.MAX_DAYS, high, scoped.first(k))])
+                for k, days in onsite.items()
+            )
             if onsite_load[t.id] > visit_cap:
                 err(
                     "teacher_max_visits",
@@ -271,16 +282,17 @@ def precheck(p: Problem) -> list[Finding]:
                     f"можно разместить не более {visit_cap} за цикл",
                 )
         if low is not None and t.min_visit_days_hard:
-            for number, active in p.visit_periods(t):
+            for number, active in scoped.periods(tl.MIN_DAYS):
                 lessons = [p.item_by_id[i] for i in active]
                 if not any(it.weekly_count for it in lessons):
                     continue
                 available_days = sum(v > 0 for v in free[p.week_parity(number)].values())
                 upper = min(available_days, sum(it.weekly_count + it.blink_count for it in lessons))
-                if upper < low:
+                needed = scoped.bound(tl.MIN_DAYS, low, number)
+                if upper < needed:
                     err(
                         "teacher_min_visits",
-                        f"У {t.name} на неделе {number} возможно до {upper} дней приезда при минимуме {low}",
+                        f"У {t.name} на неделе {number} возможно до {upper} дней приезда при минимуме {needed}",
                     )
                     break
         minimum, min_hard = p.teacher_minimum(t.id)
@@ -289,11 +301,23 @@ def precheck(p: Problem) -> list[Finding]:
             has_booking = any(it.teacher_in_room and t.id in it.teacher_ids for it in p.items)
             possible = free if has_booking else onsite
             best_day = max((v for days in possible.values() for v in days.values()), default=0)
-            if best_day < minimum:
+            if best_day < minimum and not scoped.scoped(tl.MIN_DAY):
                 err(
                     "teacher_min_day",
                     f"У {t.name} обязательный минимум {minimum} пар на площадке, доступно не более {best_day} в день",
                 )
+        if minimum and min_hard and scoped.scoped(tl.MIN_DAY):
+            for number, active in scoped.periods(tl.MIN_DAY):
+                lessons = [p.item_by_id[i] for i in active]
+                if not any(it.weekly_count and not it.allow_online for it in lessons):
+                    continue
+                total = sum(it.weekly_count + it.blink_count for it in lessons)
+                if not any(
+                    min(total, n) >= scoped.bound(tl.MIN_DAY, minimum, number, d)
+                    for d, n in free[p.week_parity(number)].items()
+                ):
+                    err("teacher_min_day", f"{t.name}, неделя {number}: недостаточно пар для обязательного приезда")
+                    break
         if onsite_cap < cap and onsite_load[t.id] > onsite_cap:
             err(
                 "teacher_onsite_capacity",

@@ -14,6 +14,7 @@ from scheduler.criteria import PRESETS, Crit, Mode, WeightProfile
 from scheduler.domain import Assignment, Problem, Schedule, VisitAllowance, Week
 from scheduler.serialization import problem_from_dict, problem_to_dict
 from scheduler.solver import CpSatSolver, ProgressCallback, SolveParams, SolveResult
+from scheduler.teacher_limits import TeacherAllowance
 from scheduler.validator import Report, validate
 
 from .. import models as m
@@ -71,7 +72,10 @@ def save_variant(
         created_by=user if getattr(user, "pk", None) else None,
         solver=str(schedule.meta.get("solver", "")),
         solver_status=solver_status,
-        params={**(params or {}), **({"departures": rep.departures} if problem.visit_allowance else {})},
+        params={
+            **(params or {}),
+            **({"departures": rep.departures} if problem.visit_allowance or problem.teacher_allowances else {}),
+        },
         problem_snapshot=problem_to_dict(problem),
         breakdown={c.value: n for c, n in rep.breakdown.items() if n},
         total=rep.total,
@@ -152,6 +156,8 @@ def run_and_save(
     run: m.SolveRun | None = None,
 ) -> tuple[SolveResult, list[m.ScheduleVariant]]:
     problem = problem_from_dict(run.input_snapshot["source"]) if run and run.input_snapshot else build_problem(sem)
+    if run and run.teacher_allowances:
+        problem.teacher_allowances = [TeacherAllowance(**a) for a in run.teacher_allowances]
     if run and run.visit_allowance:
         problem.visit_allowance = VisitAllowance(**run.visit_allowance)
     result = CpSatSolver().solve(problem, params, progress)

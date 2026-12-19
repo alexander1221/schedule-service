@@ -111,7 +111,19 @@ export interface CheckResult {
   delta: number;
 }
 
+export interface TeacherAllowance {
+  rule: "teacher_min_day" | "teacher_max_day" | "teacher_max_consec" | "teacher_min_visits" | "teacher_max_visits";
+  teacher_id: string | null;
+  department: string | null;
+  from_week: number;
+  to_week: number | null;
+  parity: Week | "both";
+  day: number | null;
+  deviation: number;
+}
+
 export interface Run {
+  teacher_allowances?: TeacherAllowance[];
   scenario_id?: number | null;
   scenario_revision?: number | null;
   solver_version?: string;
@@ -123,7 +135,7 @@ export interface Run {
   workers: number;
   name_prefix: string;
   visit_allowance?: { teacher_id: string; from_week: number; minimum: number } | null;
-  departures?: Record<string, { week: number; day: number; slots: string[]; actual: number; baseline: number }[]>;
+  departures?: Record<string, { rule?: TeacherAllowance["rule"]; teacher_id: string; week: number; day: number | null; slots: string[]; actual: number; baseline: number }[]>;
   variants_requested: number;
   time_limit_s: number;
   id: number;
@@ -173,7 +185,7 @@ export interface Scenario {
   parent_id: number | null;
   revision: number;
   source_changed: boolean;
-  options: Pick<Run, "time_limit_s" | "visit_allowance" | "preset_id" | "reference_variant_id" | "name_prefix" | "seed" | "min_diff"> & {
+  options: Pick<Run, "teacher_allowances" | "time_limit_s" | "visit_allowance" | "preset_id" | "reference_variant_id" | "name_prefix" | "seed" | "min_diff"> & {
     workers: number | null;
     variants: number;
   };

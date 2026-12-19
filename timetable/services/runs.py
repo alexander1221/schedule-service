@@ -28,6 +28,7 @@ from scheduler.criteria import WeightProfile
 from scheduler.domain import VisitAllowance
 from scheduler.serialization import from_dict, schedule_from_dict
 from scheduler.solver import Progress, SolveParams, SolveResult, Status
+from scheduler.teacher_limits import TeacherAllowance
 
 from .. import models as m
 from .problem import ProblemBuildError, build_problem
@@ -75,15 +76,18 @@ def enqueue(
     start_now: bool = False,
     scenario: m.Scenario | None = None,
     snapshot: dict[str, Any] | None = None,
+    teacher_allowances: list[dict[str, Any]] | None = None,
     visit_allowance: dict[str, Any] | None = None,
 ) -> m.SolveRun:
     """Поставить расчёт в очередь. ``start_now`` — сразу «считается» (запуск из командной строки,
     который считает сам, без обработчика). Второй активный запуск семестра → :class:`RunConflict`."""
     if scenario and (scenario.semester_id != sem.pk or not snapshot):
         raise ValueError("Для сценария нужен снимок того же семестра")
-    if visit_allowance is not None and not snapshot:
+    if (visit_allowance is not None or teacher_allowances) and not snapshot:
         problem = build_problem(sem)
-        problem.visit_allowance = VisitAllowance(**visit_allowance)
+        problem.teacher_allowances = [TeacherAllowance(**a) for a in teacher_allowances or []]
+        if visit_allowance:
+            problem.visit_allowance = VisitAllowance(**visit_allowance)
         if error := problem.allowance_error():
             raise ValueError(error)
     if reference is not None and reference.semester_id != sem.pk:
@@ -98,6 +102,7 @@ def enqueue(
                 input_snapshot=snapshot,
                 source_digest=snapshot["digest"] if snapshot else "",
                 solver_version=snapshot["version"] if snapshot else "",
+                teacher_allowances=teacher_allowances or [],
                 visit_allowance=visit_allowance,
                 status=R.RUNNING if start_now else R.QUEUED,
                 started_at=now if start_now else None,

@@ -10,7 +10,7 @@ def start_run(
     semester_id: int,
     teacher_id: int | None = None,
     from_week: int | None = None,
-    **options: int | str | None,
+    **options: Any,
 ) -> dict[str, Any]:
     payload: dict[str, Any] = {k: v for k, v in options.items() if v is not None}
     # Отсутствие эталона всегда означает новый расчёт, даже если уже есть утверждённый.
@@ -36,20 +36,30 @@ def run_parameters(run: dict[str, Any]) -> list[str]:
         lines.append(f"Сценарий №{run['scenario_id']} · редакция {run['scenario_revision']} · {run['solver_version']}")
     if rule := run.get("visit_allowance"):
         lines.append(f"Преподаватель {rule['teacher_id']}: с недели {rule['from_week']} разрешена 1 пара вместо 2.")
+    for a in run.get("teacher_allowances", []):
+        scope = ", ".join(
+            filter(None, [f"преподаватель №{a['teacher_id']}" if a.get("teacher_id") else "", a.get("department")])
+        )
+        lines.append(
+            f"{scope} · {a['rule']} · отклонение до {a['deviation']} · "
+            f"недели {a['from_week']}–{a.get('to_week') or 'конец'}, {a['parity']}, день {a.get('day') or 'любой'}"
+        )
     return lines
 
 
 def describe(run: dict[str, Any]) -> str:
     lines = [f"Расчёт {run['id']} · {run['status_label']}", *run_parameters(run)]
-    rule = run.get("visit_allowance")
+    rule = run.get("visit_allowance") or run.get("teacher_allowances")
     for vid in run["variant_ids"]:
         score = run.get("variant_scores", {}).get(str(vid))
         lines.append(f"Вариант {vid}" + (f" · штраф {score}" if score is not None else ""))
         if rule and run.get("departures", {}).get(str(vid)) == []:
             lines.append("Уступка не потребовалась")
         for d in run.get("departures", {}).get(str(vid), []):
+            prefix = f"{d['rule']} · преподаватель №{d['teacher_id']} · " if d.get("rule") else ""
+            day = f", день {d['day']}" if d["day"] else ""
             lines.append(
-                f"Неделя {d['week']}, день {d['day']}, слоты {', '.join(d['slots'])}: {d['actual']} из {d['baseline']}"
+                f"{prefix}Неделя {d['week']}{day}, слоты {', '.join(d['slots'])}: {d['actual']} из {d['baseline']}"
             )
     return "\n".join([*lines, run["message"]]).strip()
 

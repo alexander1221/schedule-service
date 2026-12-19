@@ -308,8 +308,11 @@ def _run_out(r: m.SolveRun, log: bool = False) -> s.RunOut:
         seed=r.seed,
         min_diff=r.min_diff,
         name_prefix=r.name_prefix,
+        teacher_allowances=r.teacher_allowances,
         visit_allowance=r.visit_allowance,
-        departures={str(v.pk): v.params.get("departures", []) for v in variants if r.visit_allowance},
+        departures={
+            str(v.pk): v.params.get("departures", []) for v in variants if r.visit_allowance or r.teacher_allowances
+        },
         id=r.pk,
         semester_id=r.semester_id,
         status=r.status,
@@ -354,6 +357,7 @@ def run_create(request: HttpRequest, sem_id: int, body: s.RunIn):  # type: ignor
     try:
         run = enqueue(
             sem,
+            teacher_allowances=[a.model_dump() for a in body.teacher_allowances],
             visit_allowance=body.visit_allowance.model_dump() if body.visit_allowance else None,
             time_limit_s=body.time_limit_s,
             variants=body.variants,
@@ -432,7 +436,9 @@ def variant_detail(request: HttpRequest, variant_id: int) -> s.VariantDetail:
 def variant_approve(request: HttpRequest, variant_id: int):  # type: ignore[no-untyped-def]
     require(request, "timetable.change_schedulevariant")
     v = _variant(variant_id)
-    if getattr(request, "api_token", None) and v.problem_snapshot["problem"].get("visit_allowance"):
+    if getattr(request, "api_token", None) and any(
+        v.problem_snapshot["problem"].get(k) for k in ("visit_allowance", "teacher_allowances")
+    ):
         raise HttpError(403, "Вариант с уступкой утверждает диспетчер в личной сессии")
     try:
         approve_variant(v)

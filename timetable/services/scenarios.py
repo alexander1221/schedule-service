@@ -9,6 +9,7 @@ import ortools
 from scheduler import __version__
 from scheduler.domain import VisitAllowance
 from scheduler.serialization import problem_to_dict, schedule_to_dict, to_jsonable
+from scheduler.teacher_limits import TeacherAllowance
 
 from .. import models as m
 from .problem import build_problem
@@ -16,7 +17,17 @@ from .variants import default_preset, load_variant, profile_from_preset
 
 
 def digest(source: dict[str, Any]) -> str:
-    return hashlib.sha256(json.dumps(source, sort_keys=True).encode()).hexdigest()
+    # Сохранённые до миграции 0020 сценарии не должны сообщать об изменении
+    # нагрузки только из-за новых полей с пустыми значениями.
+    problem = source["problem"].copy()
+    if not problem.get("teacher_allowances"):
+        problem.pop("teacher_allowances", None)
+    for collection, optional in (("teachers", "forbid_allowances"), ("disciplines", "department")):
+        problem[collection] = [
+            {key: value for key, value in row.items() if key != optional or value} for row in problem[collection]
+        ]
+    normalized = {**source, "problem": problem}
+    return hashlib.sha256(json.dumps(normalized, sort_keys=True).encode()).hexdigest()
 
 
 def current_digest(semester: m.Semester) -> str | None:
@@ -38,8 +49,9 @@ def prepare(
     source = problem_to_dict(problem)
     if rule := options["visit_allowance"]:
         problem.visit_allowance = VisitAllowance(**rule)
-        if error := problem.allowance_error():
-            raise ValueError(error)
+    problem.teacher_allowances = [TeacherAllowance(**a) for a in options.get("teacher_allowances", [])]
+    if error := problem.allowance_error():
+        raise ValueError(error)
     preset_id = options["preset_id"]
     preset = default_preset() if preset_id is None else m.WeightPreset.objects.filter(pk=preset_id).first()
     if preset_id is not None and not preset:

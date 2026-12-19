@@ -29,6 +29,10 @@ FIRST_LATER_WEEK = 3  # первые две недели задают повто
 CONSTRAINTS = MappingProxyType(
     {
         "teacher_min_day": VISIT_MINIMUM,
+        "teacher_max_day": Constraint("пар в день", "преподаватель, день и неделя", 2, "before_preferences"),
+        "teacher_max_consec": Constraint("пар подряд", "преподаватель, день и неделя", 2, "before_preferences"),
+        "teacher_min_visits": Constraint("дней приезда", "преподаватель и неделя", 1, "before_preferences"),
+        "teacher_max_visits": Constraint("дней приезда", "преподаватель и неделя", 2, "before_preferences"),
         "overlap": Constraint("пересечений", "участник или аудитория в слоте"),
         "teacher_forbidden": Constraint("запрещённых пар", "преподаватель, слот и чётность"),
         "format": Constraint("несовместимых пар", "занятие и слот"),

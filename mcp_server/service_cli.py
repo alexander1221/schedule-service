@@ -4,14 +4,21 @@ import argparse
 import json
 import os
 import sys
+from typing import Any
 from urllib.parse import urlsplit
 
 from .calculations import describe, scenario_text, start_run
 from .client import ApiClient, ApiError
 
 
-def _options(args: argparse.Namespace) -> dict[str, int | str | None]:
+def _options(args: argparse.Namespace) -> dict[str, Any]:
+    rules = None
+    if args.teacher_allowances is not None:
+        rules = json.loads(args.teacher_allowances)
+        if not isinstance(rules, list) or getattr(args, "strict", False):
+            raise ApiError("Укажите список отступлений без --strict")
     return dict(
+        teacher_allowances=rules,
         reference_variant_id=args.reference,
         time_limit_s=args.seconds,
         variants=args.variants,
@@ -41,6 +48,7 @@ def main(argv: list[str] | None = None) -> int:
     for action in ("scenario-show", "scenario-run"):
         commands.add_parser(action).add_argument("id", type=int)
     for command in (start, create, edit):
+        command.add_argument("--teacher-allowances", help="Список правил преподавателей в JSON")
         for flag in (
             "teacher",
             "from-week",
@@ -105,6 +113,7 @@ def main(argv: list[str] | None = None) -> int:
                     options["visit_allowance"] = {"teacher_id": str(args.teacher), "from_week": args.from_week}
                 elif args.strict:
                     options["visit_allowance"] = None
+                    options["teacher_allowances"] = []
                 body = {"name": args.name, "options": options}
                 if args.action == "scenario-create":
                     item = api.post(f"/semesters/{args.semester}/scenarios", {**body, "parent_id": args.parent})

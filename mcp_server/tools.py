@@ -194,6 +194,7 @@ def make_tools(api: ApiClient) -> list[ToolSpec]:
     ) -> str:
         """Создать или скопировать сценарий. options принимает time_limit_s, variants, preset_id,
         reference_variant_id, workers, seed, min_diff, name_prefix и visit_allowance (teacher_id: str, from_week: int).
+        Для нескольких правил используйте teacher_allowances как в start_calculation.
         Неуказанные поля наследуются от parent_id. Для строгого режима передайте visit_allowance=null."""
         return scenario_text(
             api.post(
@@ -221,9 +222,13 @@ def make_tools(api: ApiClient) -> list[ToolSpec]:
         min_diff: int | None = None,
         preset_id: int | None = None,
         name_prefix: str | None = None,
+        teacher_allowances: list[dict[str, Any]] | None = None,
     ) -> str:
         """Новый расчёт или пересборка от явно указанного варианта.
         Только вместе teacher_id и from_week разрешают одну пару вместо двух с указанной недели.
+        Вместо них teacher_allowances — список объектов с rule (teacher_min_day, teacher_max_day,
+        teacher_max_consec, teacher_min_visits, teacher_max_visits), teacher_id строкой или department,
+        from_week, to_week, parity (odd/even/both), deviation, day для дневных правил.
         Время в секундах на вариант."""
         return describe(
             start_run(
@@ -231,6 +236,7 @@ def make_tools(api: ApiClient) -> list[ToolSpec]:
                 semester_id,
                 teacher_id,
                 from_week,
+                teacher_allowances=teacher_allowances,
                 reference_variant_id=reference_variant_id,
                 time_limit_s=time_limit_s,
                 variants=variants,
@@ -269,7 +275,7 @@ def make_tools(api: ApiClient) -> list[ToolSpec]:
     def run_status(run_id: int) -> str:
         """Ход и итог расчёта: состояние, текущий штраф, готовые варианты (их id — для compare_variants)."""
         r = api.get(f"/runs/{run_id}")
-        if r.get("visit_allowance"):
+        if r.get("visit_allowance") or r.get("teacher_allowances"):
             return describe(r)
         line = f"Расчёт {run_id}: {r['status_label']}."
         if "visit_allowance" in r:
