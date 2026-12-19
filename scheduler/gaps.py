@@ -1,7 +1,7 @@
 """Окна в реальном времени по составам студентов и периодам нагрузки."""
 
-from collections import defaultdict
-from dataclasses import dataclass
+from collections import Counter, defaultdict
+from dataclasses import dataclass, replace
 from itertools import pairwise
 
 from .domain import Assignment, Problem, Slot, weeks_of
@@ -20,6 +20,8 @@ class Gap:
     before_pair: int
     minutes: int
     lunch_minutes: int
+    day_count: int = 0
+    week_count: int = 0
 
 
 def schedule_gaps(p: Problem, assignments: list[Assignment]) -> list[Gap]:
@@ -37,7 +39,7 @@ def schedule_gaps(p: Problem, assignments: list[Assignment]) -> list[Gap]:
                 if gid in whole or set(subs).intersection(cell):
                     audiences["group", gid, cell].append(a)
 
-    gaps = []
+    gaps: list[Gap] = []
     for (kind, key, cell), rows in sorted(audiences.items()):
         name = p.teacher_by_id[key].name if kind == "teacher" else p.group_by_id[key].name
         if cell:
@@ -45,6 +47,7 @@ def schedule_gaps(p: Problem, assignments: list[Assignment]) -> list[Gap]:
         ids = {a.item_id for a in rows}
         for number in sorted({1, 2, *p.later_week_samples(ids)}):
             parity = p.week_parity(number)
+            period: list[Gap] = []
             days: dict[int, set[Slot]] = defaultdict(set)
             for a in rows:
                 if parity in weeks_of(a.week) and p.active_in_week(p.item_by_id[a.item_id], number):
@@ -61,7 +64,7 @@ def schedule_gaps(p: Problem, assignments: list[Assignment]) -> list[Gap]:
                         for a, b in pairwise(p.grid.day_slots(day))
                         if left.index <= a.index < b.index <= right.index and (a.end_min, b.start_min) == (860, 900)
                     )
-                    gaps.append(
+                    period.append(
                         Gap(
                             kind,
                             key,
@@ -76,6 +79,8 @@ def schedule_gaps(p: Problem, assignments: list[Assignment]) -> list[Gap]:
                             lunch,
                         )
                     )
+            counts = Counter(g.day for g in period)
+            gaps.extend(replace(g, day_count=counts[g.day], week_count=len(period)) for g in period)
     return gaps
 
 

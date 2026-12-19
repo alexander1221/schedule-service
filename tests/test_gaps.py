@@ -29,3 +29,14 @@ def test_group_continuously_busy_but_subgroup_waits():
     (gap,) = schedule_gaps(p, rows)
     assert gap.subgroups == ("g1laba",)
     assert (gap.minutes, gap.lunch_minutes) == (240, 40)
+
+
+def test_counts_by_day_and_parity():
+    p = tiny(days=[1, 2])
+    rows = []
+    for sid in ("1-1", "1-3", "1-5", "2-1", "2-3"):
+        add_item(p, sid)
+        rows.append(Assignment(sid, Week.ODD if sid == "2-3" else Week.BOTH, sid))
+    gaps = [g for g in schedule_gaps(p, rows) if g.kind == "teacher"]
+    assert [(g.day_count, g.week_count) for g in gaps] == [(2, 3), (2, 3), (1, 3), (2, 2), (2, 2)]
+    assert gaps[0].minutes == 110 and gaps[0].lunch_minutes == 0

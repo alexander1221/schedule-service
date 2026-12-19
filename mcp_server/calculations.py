@@ -87,6 +87,7 @@ def gaps_text(rows: list[dict[str, Any]]) -> str:
             f"{g['name']} · неделя {g['week_number']} ({'чётная' if g['parity'] == 'even' else 'нечётная'}), "
             f"день {g['day']}, между парами {g['after_pair']} и {g['before_pair']} — "
             f"{g['minutes']} мин (обед {g['lunch_minutes']} мин)"
+            f" · за день {g['day_count']}, за неделю {g['week_count']}"
             for g in rows
         )
         or "Окон нет."

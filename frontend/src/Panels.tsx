@@ -249,6 +249,7 @@ export function GapPanel({ variantId, draft, check }: { variantId: number; draft
               <strong>{g.name}</strong> · неделя {g.week_number} ({WEEKS[g.parity]}), {DAYS[g.day]},
               между парами {g.after_pair} и {g.before_pair} — {g.minutes} мин
               {g.lunch_minutes > 0 && ` (включая обед ${g.lunch_minutes} мин)`}
+              <div className="muted">За день — {g.day_count}, за неделю — {g.week_count}</div>
             </li>)}
           </ol>
         </>}
