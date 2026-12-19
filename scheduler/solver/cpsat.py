@@ -555,9 +555,7 @@ class _Builder:
             consecutive, required_run = p.teacher_consecutive_limit(t)
             run_lit = None
             if required_run and consecutive is not None:
-                run_lit = self._assume(
-                    f"tcons:{t}", f"максимум {consecutive} пар подряд у {p.teacher_by_id[t].name}"
-                )
+                run_lit = self._assume(f"tcons:{t}", f"максимум {consecutive} пар подряд у {p.teacher_by_id[t].name}")
             limits = {day: p.teacher_limit(t, day) for day in p.grid.days}
             assumptions = {
                 day: self._assume(f"tlim:{t}:{day}", f"{DAY_NAMES[day]}: максимум {n} пар у {p.teacher_by_id[t].name}")
