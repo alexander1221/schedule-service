@@ -617,6 +617,8 @@ def test_run_rejects_protected_rules_before_enqueue(api, synthetic):
     assert not sem.runs.exists()
 
 
+# solve_worker закрывает устаревшие соединения, поэтому запускаем его вне обёртки atomic теста.
+@pytest.mark.django_db(transaction=True)
 def test_scenario_snapshot(api):
     from tests.helpers import add_item, tiny
     from timetable.services.problem import import_problem
@@ -664,6 +666,7 @@ def test_scenario_snapshot(api):
     assert api.get(url).json()["changed_run_ids"] == [run["id"]]
 
 
+@pytest.mark.django_db(transaction=True)
 def test_scenario_interfaces(api, dispatcher, local_transport, monkeypatch, capsys):
     import json
 
