@@ -32,6 +32,8 @@ def run_parameters(run: dict[str, Any]) -> list[str]:
         f"Профиль {run['preset_id'] or 'стандартный'}, ядер {run['workers']}, seed {run['seed']}, "
         f"минимум отличий {run['min_diff']}, название «{run['name_prefix']}»"
     )
+    if run.get("scenario_id"):
+        lines.append(f"Сценарий №{run['scenario_id']} · редакция {run['scenario_revision']} · {run['solver_version']}")
     if rule := run.get("visit_allowance"):
         lines.append(f"Преподаватель {rule['teacher_id']}: с недели {rule['from_week']} разрешена 1 пара вместо 2.")
     return lines
@@ -50,3 +52,20 @@ def describe(run: dict[str, Any]) -> str:
                 f"Неделя {d['week']}, день {d['day']}, слоты {', '.join(d['slots'])}: {d['actual']} из {d['baseline']}"
             )
     return "\n".join([*lines, run["message"]]).strip()
+
+
+def scenario_text(item: dict[str, Any]) -> str:
+    opts = item["options"]
+    lines = [f"Сценарий №{item['id']} · {item['name']} · редакция {item['revision']} · семестр {item['semester_id']}"]
+    if item["parent_id"]:
+        lines.append(f"Копия сценария №{item['parent_id']}")
+    if item["source_changed"]:
+        lines.append("Исходные данные семестра изменились после создания сценария")
+    lines.extend(
+        run_parameters({**opts, "variants_requested": opts["variants"], "workers": opts["workers"] or "по умолчанию"})
+    )
+    for run in item.get("runs", []):
+        changed = " · данные изменились" if run["id"] in item["changed_run_ids"] else ""
+        lines.append(f"{run['created_at']}{changed}")
+        lines.append(describe(run))
+    return "\n".join(lines)

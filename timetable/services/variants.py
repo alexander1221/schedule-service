@@ -151,7 +151,7 @@ def run_and_save(
     progress: ProgressCallback | None = None,
     run: m.SolveRun | None = None,
 ) -> tuple[SolveResult, list[m.ScheduleVariant]]:
-    problem = build_problem(sem)
+    problem = problem_from_dict(run.input_snapshot["source"]) if run and run.input_snapshot else build_problem(sem)
     if run and run.visit_allowance:
         problem.visit_allowance = VisitAllowance(**run.visit_allowance)
     result = CpSatSolver().solve(problem, params, progress)

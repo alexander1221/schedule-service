@@ -934,6 +934,18 @@ class ScheduleAssignment(models.Model):
         return f"{self.item_key} → {DAY_NAMES.get(self.day, self.day)} {self.pair} ({self.week})"
 
 
+class Scenario(models.Model):
+    semester = models.ForeignKey(Semester, on_delete=models.CASCADE, related_name="scenarios")
+    name = models.CharField(max_length=100)
+    parent = models.ForeignKey("self", on_delete=models.SET_NULL, null=True, blank=True)
+    options = models.JSONField()
+    source_digest = models.CharField(max_length=64)
+    revision = models.PositiveIntegerField(default=1)
+
+    def __str__(self) -> str:
+        return self.name
+
+
 class SolveRun(models.Model):
     """Запуск расчёта: очередь, прогресс и итог (этап 5).
 
@@ -941,6 +953,12 @@ class SolveRun(models.Model):
     (``manage.py solve_worker``) забирает её, считает и пишет прогресс сюда же. Одинаково
     работает на SQLite и PostgreSQL, без отдельного сервера очередей.
     """
+
+    scenario = models.ForeignKey(Scenario, on_delete=models.SET_NULL, null=True, blank=True, related_name="runs")
+    scenario_revision = models.PositiveIntegerField(null=True, blank=True)
+    input_snapshot = models.JSONField(null=True, blank=True)
+    source_digest = models.CharField(max_length=64, blank=True)
+    solver_version = models.CharField(max_length=100, blank=True)
 
     class Status(models.TextChoices):
         QUEUED = "queued", "в очереди"

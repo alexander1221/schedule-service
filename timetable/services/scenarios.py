@@ -1,0 +1,60 @@
+"""Данные семестра фиксируем при постановке сценария в очередь."""
+
+import hashlib
+import json
+from typing import Any
+
+import ortools
+
+from scheduler import __version__
+from scheduler.domain import VisitAllowance
+from scheduler.serialization import problem_to_dict, schedule_to_dict, to_jsonable
+
+from .. import models as m
+from .problem import build_problem
+from .variants import default_preset, load_variant, profile_from_preset
+
+
+def digest(source: dict[str, Any]) -> str:
+    return hashlib.sha256(json.dumps(source, sort_keys=True).encode()).hexdigest()
+
+
+def current_digest(semester: m.Semester) -> str | None:
+    try:
+        return digest(problem_to_dict(build_problem(semester)))
+    except ValueError:
+        # Даже при неполной нагрузке история должна оставаться доступной.
+        return None
+
+
+def solver_version() -> str:
+    return f"scheduler {__version__}, OR-Tools {ortools.__version__}"
+
+
+def prepare(
+    semester: m.Semester, options: dict[str, Any]
+) -> tuple[dict[str, Any], m.WeightPreset | None, m.ScheduleVariant | None]:
+    problem = build_problem(semester)
+    source = problem_to_dict(problem)
+    if rule := options["visit_allowance"]:
+        problem.visit_allowance = VisitAllowance(**rule)
+        if error := problem.allowance_error():
+            raise ValueError(error)
+    preset_id = options["preset_id"]
+    preset = default_preset() if preset_id is None else m.WeightPreset.objects.filter(pk=preset_id).first()
+    if preset_id is not None and not preset:
+        raise ValueError("Профиль не найден")
+    ref = None
+    if options["reference_variant_id"] is not None:
+        ref = semester.variants.filter(pk=options["reference_variant_id"]).first()
+        if not ref:
+            raise ValueError("Эталонный вариант не найден в семестре")
+    snapshot = {
+        "source": source,
+        "digest": digest(source),
+        "version": solver_version(),
+        "profile": to_jsonable(profile_from_preset(preset)),
+        "reference": schedule_to_dict(load_variant(ref)[1]) if ref else None,
+        "options": options,
+    }
+    return snapshot, preset, ref

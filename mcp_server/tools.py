@@ -12,7 +12,7 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Any, Literal
 
-from .calculations import describe, run_parameters, start_run
+from .calculations import describe, run_parameters, scenario_text, start_run
 from .client import ApiClient, ApiError
 
 DAYS = {1: "Пн", 2: "Вт", 3: "Ср", 4: "Чт", 5: "Пт", 6: "Сб"}
@@ -178,6 +178,36 @@ def make_tools(api: ApiClient) -> list[ToolSpec]:
             out.append(f"Предупреждения ({len(r['warnings'])}):")
             out += [f"  ! {x}" for x in r["warnings"][:10]]
         return "\n".join(out)
+
+    def scenarios(semester_id: int) -> str:
+        """Сценарии семестра с параметрами и признаком изменения исходных данных."""
+        return (
+            "\n\n".join(scenario_text(obj) for obj in api.get(f"/semesters/{semester_id}/scenarios")) or "Нет сценариев"
+        )
+
+    def scenario_history(scenario_id: int) -> str:
+        """Условия и история запусков с вариантами по номеру сценария."""
+        return scenario_text(api.get(f"/scenarios/{scenario_id}"))
+
+    def create_scenario(
+        semester_id: int, name: str, parent_id: int | None = None, options: dict[str, Any] | None = None
+    ) -> str:
+        """Создать или скопировать сценарий. options принимает time_limit_s, variants, preset_id,
+        reference_variant_id, workers, seed, min_diff, name_prefix и visit_allowance (teacher_id: str, from_week: int).
+        Неуказанные поля наследуются от parent_id. Для строгого режима передайте visit_allowance=null."""
+        return scenario_text(
+            api.post(
+                f"/semesters/{semester_id}/scenarios", {"name": name, "parent_id": parent_id, "options": options or {}}
+            )
+        )
+
+    def edit_scenario(scenario_id: int, name: str | None = None, options: dict[str, Any] | None = None) -> str:
+        """Изменить только указанные условия из create_scenario. Предыдущие запуски сохраняются."""
+        return scenario_text(api.patch(f"/scenarios/{scenario_id}", {"name": name, "options": options or {}}))
+
+    def run_scenario(scenario_id: int) -> str:
+        """Запустить сохранённый сценарий с текущими данными семестра. Результат через run_status."""
+        return describe(api.post(f"/scenarios/{scenario_id}/runs"))
 
     def start_calculation(
         semester_id: int,
@@ -345,6 +375,11 @@ def make_tools(api: ApiClient) -> list[ToolSpec]:
         ToolSpec(pin_lesson, "Закрепить занятие", read_only=False),
         ToolSpec(unpin_lesson, "Снять закрепление", read_only=False, destructive=True),
         ToolSpec(check_semester, "Проверить данные семестра"),
+        ToolSpec(scenarios, "Сценарии семестра"),
+        ToolSpec(scenario_history, "История сценария"),
+        ToolSpec(create_scenario, "Создать или скопировать сценарий", read_only=False),
+        ToolSpec(edit_scenario, "Изменить сценарий", read_only=False),
+        ToolSpec(run_scenario, "Запустить сценарий", read_only=False),
         ToolSpec(start_calculation, "Начать расчёт", read_only=False),
         ToolSpec(start_rebuild, "Запустить пересборку", read_only=False),
         ToolSpec(run_status, "Ход расчёта"),
