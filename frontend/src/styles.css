@@ -126,3 +126,8 @@ button[aria-pressed="true"] { background: var(--accent); color: var(--accent-tex
 .lesson .parts summary { cursor: pointer; color: var(--muted); }
 .lesson .parts ul { list-style: none; padding: 0; margin: 2px 0 0; }
 .lesson .parts li { color: var(--muted); padding: 1px 0; border-top: 1px dotted var(--lesson-line); overflow-wrap: anywhere; }
+
+.calculation summary { cursor: pointer; font-weight: 600; }
+.calculation form { display: flex; flex-wrap: wrap; align-items: center; gap: 1rem; margin: 1rem 0; }
+.calculation input[type="number"] { width: 9rem; }
+.calculation select { max-width: 100%; }

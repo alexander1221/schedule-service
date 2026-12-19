@@ -24,10 +24,11 @@ from django.db.models import F, Value
 from django.db.models.functions import Concat
 from django.utils import timezone
 
+from scheduler.domain import VisitAllowance
 from scheduler.solver import Progress, SolveParams, SolveResult, Status
 
 from .. import models as m
-from .problem import ProblemBuildError
+from .problem import ProblemBuildError, build_problem
 from .variants import load_variant, profile_from_preset, run_and_save
 
 log = logging.getLogger(__name__)
@@ -69,9 +70,15 @@ def enqueue(
     name_prefix: str = "Вариант",
     user: Any = None,
     start_now: bool = False,
+    visit_allowance: dict[str, Any] | None = None,
 ) -> m.SolveRun:
     """Поставить расчёт в очередь. ``start_now`` — сразу «считается» (запуск из командной строки,
     который считает сам, без обработчика). Второй активный запуск семестра → :class:`RunConflict`."""
+    if visit_allowance is not None:
+        problem = build_problem(sem)
+        problem.visit_allowance = VisitAllowance(**visit_allowance)
+        if error := problem.allowance_error():
+            raise ValueError(error)
     if reference is not None and reference.semester_id != sem.pk:
         raise ValueError("Эталонный вариант из другого семестра")
     now = timezone.now()
@@ -79,6 +86,7 @@ def enqueue(
         with transaction.atomic():
             return m.SolveRun.objects.create(
                 semester=sem,
+                visit_allowance=visit_allowance,
                 status=R.RUNNING if start_now else R.QUEUED,
                 started_at=now if start_now else None,
                 heartbeat_at=now if start_now else None,

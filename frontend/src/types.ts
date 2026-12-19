@@ -112,6 +112,16 @@ export interface CheckResult {
 }
 
 export interface Run {
+  variant_scores: Record<string, number | null>;
+  preset_id: number | null;
+  seed: number;
+  min_diff: number;
+  workers: number;
+  name_prefix: string;
+  visit_allowance?: { teacher_id: string; from_week: number; minimum: number } | null;
+  departures?: Record<string, { week: number; day: number; slots: string[]; actual: number; baseline: number }[]>;
+  variants_requested: number;
+  time_limit_s: number;
   id: number;
   semester_id: number;
   status: "queued" | "running" | "done" | "failed" | "cancelled";

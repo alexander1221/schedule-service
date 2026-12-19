@@ -1,0 +1,14 @@
+{
+  "request": {
+    "reference_variant_id": null,
+    "variants": 1,
+    "time_limit_s": 10,
+    "visit_allowance": { "teacher_id": "15", "from_week": 13, "minimum": 1 }
+  },
+  "departures": [
+    { "teacher_id": "15", "week": 13, "day": 1, "slots": ["1-1"], "baseline": 2, "actual": 1 },
+    { "teacher_id": "15", "week": 14, "day": 1, "slots": ["1-1"], "baseline": 2, "actual": 1 }
+  ],
+  "invalidWeek": 2,
+  "score": 56
+}

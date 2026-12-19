@@ -1,3 +1,4 @@
+import { Calculation } from "./Calculation";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ApiError, api } from "./api";
 import { addMove, applyMoves, undoMove } from "./moves";
@@ -323,9 +324,13 @@ export default function App({ pollMs = 3000 }: { pollMs?: number }) {
         </p>
       )}
       {semesters.length === 0 && me && <p>Семестров пока нет — заведите их в админке.</p>}
+      {sem && can("add_solverun") && (
+        <Calculation key={sem.id} semester={sem.id} selected={variant?.semester_id === sem.id ? variant.id : null}
+          run={run?.semester_id === sem.id ? run : null} onRun={setRun} fail={fail} />
+      )}
       {sem && variants.length === 0 && (
         <p>
-          У семестра ещё нет вариантов расписания. Постройте первый в админке: «Семестры» → «Построить расписание».
+          У семестра ещё нет вариантов расписания. Первый расчёт можно запустить в расширенных настройках или в админке.
         </p>
       )}
 
@@ -418,7 +423,7 @@ export default function App({ pollMs = 3000 }: { pollMs?: number }) {
               onRebuild={rebuild}
               onShowViolation={showViolation}
             />
-            {run && (
+            {run && run.semester_id === semId && (
               <RunPanel
                 run={run}
                 onStop={() => api.cancelRun(run.id).then(setRun).catch(fail)}

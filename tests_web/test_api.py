@@ -393,3 +393,225 @@ def test_docs_require_staff(dispatcher):
     c.force_login(dispatcher)
     assert c.get(f"{API}/docs").status_code == 200
     assert c.get(f"{API}/openapi.json").status_code == 200
+
+
+def test_visit_allowance_contract(api, synthetic):
+    sem = synthetic[0]
+    sem.teacher_min_per_day_hard = True
+    sem.teacher_min_per_day = 2
+    sem.save()
+    path = f"{API}/semesters/{sem.pk}"
+    teacher = api.get(path + "/teachers").json()[0]["id"]
+    rule = {"teacher_id": str(teacher), "from_week": 13, "minimum": 1}
+    for bad in [
+        {"forbidden": True},
+        {"visit_allowance": {**rule, "minimum": 0}},
+        {"visit_allowance": {**rule, "pins": False}},
+    ]:
+        assert jpost(api, path + "/runs", bad).status_code == 422
+    body = {"visit_allowance": rule}
+    limited = User.objects.create_user("viewer@college.example", "example", is_staff=True)
+    _, raw = ApiToken.issue(limited, "limited")
+    viewer = Client(HTTP_AUTHORIZATION=f"Bearer {raw}")
+    assert jpost(viewer, path + "/runs", body).status_code == 403
+    assert jpost(api, path + "/runs", {"visit_allowance": {**rule, "teacher_id": "9999999"}}).status_code == 400
+    assert not sem.runs.exists()
+    result = jpost(api, path + "/runs", body)
+    assert result.status_code == 201, result.content
+    run = result.json()
+    assert api.get(f"{API}/runs/{run['id']}").json()["visit_allowance"] == rule
+    assert run["reference_variant_id"] is None
+    jpost(api, f"{API}/runs/{run['id']}/cancel")
+    assert jpost(api, path + "/runs", {}).json()["visit_allowance"] is None
+
+
+@pytest.mark.django_db(transaction=True)
+def test_allowance_worker_and_human_approval(api, dispatcher, monkeypatch, capsys, local_transport):
+    import json
+
+    from mcp_server.client import ApiClient
+    from mcp_server.service_cli import main
+    from mcp_server.tools import make_tools
+    from scheduler.validator import validate
+    from tests.helpers import add_item, tiny
+    from timetable.services.problem import import_problem
+    from timetable.services.variants import load_variant
+
+    p = tiny()
+    p.policy.teacher_min_per_day_hard = True
+    add_item(p, "short", teaching_weeks=12)
+    add_item(p, "long")
+    sem, ids = import_problem(p, "Проверка")
+    rule = {"teacher_id": str(ids.teachers["t1"]), "from_week": 13, "minimum": 1}
+    url = f"{API}/semesters/{sem.pk}/runs"
+    body = {"visit_allowance": rule, "variants": 1, "time_limit_s": 10}
+    run = jpost(api, url, body).json()
+    call_command("solve_worker", "--once")
+    result = api.get(f"{API}/runs/{run['id']}").json()
+    assert result["status"] == "done", result["message"]
+    vid = result["variant_ids"][0]
+    assert {d["week"] for d in result["departures"][str(vid)]} == {13, 14}
+    problem, sched = load_variant(m.ScheduleVariant.objects.get(pk=vid))
+    assert validate(problem, sched).ok
+    problem.visit_allowance = None
+    assert not validate(problem, sched).ok
+    approve = f"{API}/variants/{vid}/approve"
+    assert jpost(api, approve).status_code == 403
+    client = Client()
+    client.force_login(dispatcher)
+    assert jpost(client, approve).status_code == 200
+
+    # Утверждение не делает уступку постоянной и не выбирает эталон автоматически.
+    _, token = ApiToken.issue(dispatcher, "CLI")
+    monkeypatch.setenv("RASPISANIE_TOKEN", token)
+    tools = {t.name: t.fn for t in make_tools(ApiClient(local_transport, token))}
+    flags = ["--server", local_transport, "--json"]
+    start = [*flags, "start", str(sem.pk), "--variants", "1", "--seconds", "10"]
+    capsys.readouterr()
+    for reference in (None, vid):
+        assert main(start + (["--reference", str(reference)] if reference else [])) == 0
+        queued = json.loads(capsys.readouterr().out)
+        assert queued["reference_variant_id"] == reference
+        assert queued["visit_allowance"] is None
+        call_command("solve_worker", "--once")
+        capsys.readouterr()
+        assert main([*flags, "status", str(queued["id"])]) == 3
+        failed = json.loads(capsys.readouterr().out)
+        assert failed["solver_status"] == "precheck_failed"
+        assert failed["reference_variant_id"] == reference
+        assert failed["variant_ids"] == []
+        summary = tools["run_status"](queued["id"])
+        assert (f"От варианта {vid}" if reference else "Новый расчёт") in summary
+    assert client.get(f"{API}/runs/{run['id']}").json() == result
+
+
+def test_cli_mcp_roundtrip(dispatcher, synthetic, monkeypatch, capsys, local_transport):
+    import json
+
+    from mcp_server.client import ApiClient, ApiError
+    from mcp_server.service_cli import main
+    from mcp_server.tools import make_tools
+
+    sem = synthetic[0]
+    sem.teacher_min_per_day_hard = True
+    sem.teacher_min_per_day = 2
+    sem.save()
+    teacher = m.Teacher.objects.filter(items__semester=sem).first()
+    _, token = ApiToken.issue(dispatcher, "CLI")
+    monkeypatch.setenv("RASPISANIE_TOKEN", token)
+    server = local_transport
+    tools = {t.name: t.fn for t in make_tools(ApiClient(server, token))}
+    flags = ["--server", server, "--json"]
+    start = [*flags, "start", str(sem.pk), "--teacher", str(teacher.pk), "--from-week"]
+    capsys.readouterr()
+    assert main([*start, "2"]) == 1
+    assert "error" in json.loads(capsys.readouterr().err)
+    with pytest.raises(ApiError):
+        tools["start_calculation"](sem.pk, teacher.pk, 2)
+    assert not sem.runs.exists()
+    assert main([*start, "13"]) == 0
+    run = json.loads(capsys.readouterr().out)
+    assert "с недели 13" in tools["run_status"](run["id"])
+    tools["stop_run"](run["id"])
+    tools["start_calculation"](sem.pk, teacher.pk, 13)
+    second = sem.runs.get(status="queued")
+    assert main([*flags, "status", str(second.pk)]) == 0
+    result = json.loads(capsys.readouterr().out)
+    for key in ("visit_allowance", "reference_variant_id", "variants_requested", "time_limit_s"):
+        assert result[key] == run[key]
+
+
+@pytest.mark.django_db(transaction=True)
+def test_four_interface_contract(api, dispatcher, monkeypatch, capsys, local_transport):
+    """React проверяет этот же запрос и отчёт в App.test.tsx. Здесь выполняем запрос с сессией."""
+    import json
+    from pathlib import Path
+
+    from mcp_server.client import ApiClient, ApiError
+    from mcp_server.service_cli import main
+    from mcp_server.tools import make_tools
+    from scheduler.domain import Pin, Week
+    from scheduler.serialization import problem_to_dict
+    from scheduler.validator import validate
+    from tests.helpers import add_item, tiny
+    from timetable.services.problem import build_problem, import_problem
+    from timetable.services.variants import load_variant
+
+    contract = json.loads((Path(__file__).parents[1] / "frontend/src/visit-contract.json").read_text(encoding="utf-8"))
+    p = tiny(rooms=1)
+    p.policy.teacher_min_per_day_hard = True
+    add_item(p, "short", teaching_weeks=12)
+    add_item(p, "long")
+    p.pins = [Pin("long", Week.BOTH, "1-1", "r1"), Pin("short", Week.BOTH, "1-2", "r1")]
+    sem, ids = import_problem(p, "Контракт")
+    source = problem_to_dict(build_problem(sem))
+    teacher = ids.teachers["t1"]
+    body = contract["request"]
+    body["visit_allowance"]["teacher_id"] = str(teacher)
+    expected = [{**entry, "teacher_id": str(teacher)} for entry in contract["departures"]]
+    path = f"{API}/semesters/{sem.pk}/runs"
+    session = Client()
+    session.force_login(dispatcher)
+    _, token = ApiToken.issue(dispatcher, "Клиенты")
+    monkeypatch.setenv("RASPISANIE_TOKEN", token)
+    server = local_transport
+    tools = {t.name: t.fn for t in make_tools(ApiClient(server, token))}
+    flags = ["--server", server, "--json"]
+    cli = [*flags, "start", str(sem.pk), "--teacher", str(teacher), "--seconds", "10", "--variants", "1", "--from-week"]
+    bad = contract["invalidWeek"]
+    for client in (session, api):
+        invalid = {**body, "visit_allowance": {**body["visit_allowance"], "from_week": bad}}
+        assert jpost(client, path, invalid).status_code == 422
+    with pytest.raises(ApiError):
+        tools["start_calculation"](sem.pk, teacher, bad)
+    assert main([*cli, str(bad)]) == 1
+    assert not sem.runs.exists()
+    scores = []
+    for channel in ("session", "api", "cli", "mcp"):
+        if channel == "mcp":
+            tools["start_calculation"](sem.pk, teacher, 13, time_limit_s=10, variants=1)
+        elif channel == "cli":
+            assert main([*cli, "13"]) == 0
+        else:
+            assert jpost(session if channel == "session" else api, path, body).status_code == 201
+        run = sem.runs.get(status="queued")
+        call_command("solve_worker", "--once")
+        capsys.readouterr()
+        assert main([*flags, "status", str(run.pk)]) == 0
+        result = json.loads(capsys.readouterr().out)
+        assert session.get(f"{API}/runs/{run.pk}").json() == result
+        assert api.get(f"{API}/runs/{run.pk}").json() == result
+        assert result["visit_allowance"] == body["visit_allowance"]
+        assert result["variants_requested"] == 1 and result["time_limit_s"] == 10
+        assert result["reference_variant_id"] is None
+        (vid,) = result["variant_ids"]
+        assert result["departures"] == {str(vid): expected}
+        summary = tools["run_status"](run.pk)
+        assert "Неделя 13" in summary and "Неделя 14" in summary
+        problem, schedule = load_variant(sem.variants.get(pk=vid))
+        report = validate(problem, schedule)
+        assert report.ok and report.departures == expected
+        assert report.total == result["variant_scores"][str(vid)] == contract["score"]
+        assert f"штраф {report.total}" in summary
+        scores.append(report.total)
+        assert problem_to_dict(build_problem(sem)) == source
+    assert len(set(scores)) == 1
+    strict = jpost(api, path, {"time_limit_s": 10, "variants": 1}).json()
+    call_command("solve_worker", "--once")
+    result = api.get(f"{API}/runs/{strict['id']}").json()
+    assert result["solver_status"] == "precheck_failed" and result["variant_ids"] == []
+    assert "неделя 13" in result["message"]
+
+
+def test_run_rejects_protected_rules_before_enqueue(api, synthetic):
+    from scheduler.constraints import CONSTRAINTS
+
+    sem = synthetic[0]
+    url = f"{API}/semesters/{sem.pk}/runs"
+    for name, rule in CONSTRAINTS.items():
+        if rule.max_deviation:
+            continue
+        assert jpost(api, url, {name: False}).status_code == 422
+        invalid = {"teacher_id": "1", "from_week": 13, name: False}
+        assert jpost(api, url, {"visit_allowance": invalid}).status_code == 422
+    assert not sem.runs.exists()

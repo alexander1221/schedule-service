@@ -19,3 +19,33 @@ def admin_client_ru(db, client):
     user = User.objects.create_superuser("admin@college.example", "pass-12345-word")
     client.force_login(user)
     return client
+
+
+@pytest.fixture
+def local_transport(monkeypatch):
+    """Передать запросы urllib в Django Client, включая заголовок авторизации."""
+    import io
+    import urllib.request
+    from urllib.error import HTTPError
+
+    from django.test import Client
+
+    urlopen = urllib.request.urlopen
+
+    def send(request, timeout):
+        if request.host != "testserver":
+            return urlopen(request, timeout=timeout)
+        response = Client().generic(
+            request.method,
+            request.selector,
+            request.data or b"",
+            content_type="application/json",
+            HTTP_AUTHORIZATION=request.get_header("Authorization"),
+        )
+        stream = io.BytesIO(response.content)
+        if response.status_code >= 400:
+            raise HTTPError(request.full_url, response.status_code, "", {}, stream)
+        return stream
+
+    monkeypatch.setattr("urllib.request.urlopen", send)
+    return "https://testserver"

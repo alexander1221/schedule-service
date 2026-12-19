@@ -18,13 +18,20 @@ from timetable.services.variants import approve_variant, save_variant
 pytestmark = pytest.mark.django_db(transaction=True)
 
 
+@pytest.fixture(params=["inprocess", "http"])
+def service_url(request):
+    if request.param == "http":
+        return request.getfixturevalue("live_server").url
+    return request.getfixturevalue("local_transport")
+
+
 @pytest.fixture
-def tools(live_server, synthetic):
+def tools(service_url, synthetic):
     call_command("init_roles")
     u = User.objects.create_user("disp@college.example", "pass-12345-word", is_staff=True)
     u.groups.add(Group.objects.get(name="Диспетчер"))
     _, raw = ApiToken.issue(u, "агент")
-    return {t.name: t.fn for t in make_tools(ApiClient(live_server.url, raw))}
+    return {t.name: t.fn for t in make_tools(ApiClient(service_url, raw))}
 
 
 @pytest.fixture
@@ -95,8 +102,8 @@ def test_teacher_move_scenario(tools, synthetic, approved):
     assert "готово" in T["stop_run"](run_id)  # уже закончен — ничего не ломается
 
 
-def test_errors_are_readable(live_server, synthetic):
-    bad = {t.name: t.fn for t in make_tools(ApiClient(live_server.url, "rsp_wrong"))}
+def test_errors_are_readable(service_url, synthetic):
+    bad = {t.name: t.fn for t in make_tools(ApiClient(service_url, "rsp_wrong"))}
     with pytest.raises(ApiError, match="Токен не принят"):
         bad["semesters"]()
     down = {t.name: t.fn for t in make_tools(ApiClient("http://127.0.0.1:9", "rsp_x", timeout=3))}

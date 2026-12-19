@@ -2,6 +2,7 @@
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { vi } from "vitest";
 import App from "./App";
+import contract from "./visit-contract.json";
 
 type Call = { method: string; url: string; body: unknown };
 
@@ -31,7 +32,7 @@ const grid = {
   })),
 };
 
-function mockApi(opts: { me401?: boolean; draft?: boolean; rebuildConflict?: boolean } = {}) {
+function mockApi(opts: { me401?: boolean; draft?: boolean; rebuildConflict?: boolean; rejectAllowance?: boolean } = {}) {
   const calls: Call[] = [];
   let runPolls = 0;
   const variants = [
@@ -67,6 +68,11 @@ function mockApi(opts: { me401?: boolean; draft?: boolean; rebuildConflict?: boo
       return json(200, [
         { id: 1, name: "Осень 2026", start_date: "2026-09-01", end_date: null, status: "active", days: [1, 2, 3, 4, 5], pairs: [1, 2], active_run_id: null, approved_variant_id: 7 },
       ]);
+    if (p === "/semesters/1/teachers") return json(200, [{ id: 15, name: "Иванова" }]);
+    if (p === "/semesters/1/runs") {
+      if (opts.rejectAllowance) return json(400, { detail: "Личный минимум преподавателя нельзя изменить" });
+      return json(201, { ...body, id: 41, semester_id: 1, status: "done", status_label: "готово", variant_ids: [], progress: {} });
+    }
     if (p === "/semesters/1/variants") return json(200, variants);
     if (p === "/variants/7/entities?by=teacher") return json(200, [{ id: "15", name: "Иванова А.А." }]);
     if (p === "/variants/7/entities?by=room") return json(200, [{ id: "21", name: "101" }]);
@@ -108,6 +114,11 @@ function mockApi(opts: { me401?: boolean; draft?: boolean; rebuildConflict?: boo
       return opts.rebuildConflict
         ? json(409, { detail: "Для этого семестра уже идёт расчёт", active_run_id: 31 })
         : json(201, { id: 31, semester_id: 1, status: "queued", status_label: "в очереди", progress: {}, message: "", variant_ids: [], reference_variant_id: 7, cancel_requested: false });
+    if (p === "/runs/41") return json(200, {
+      id: 41, semester_id: 1, status: "done", status_label: "готово", variant_ids: [7], progress: {},
+      visit_allowance: contract.request.visit_allowance,
+      departures: { "7": contract.departures }, variant_scores: { "7": contract.score },
+    });
     if (p === "/runs/31") {
       runPolls += 1;
       if (runPolls >= 2) variants.push({ id: 8, semester_id: 1, name: "Перенос 1", status: "draft", total: 95, changes: 3, room_changes: 0 } as never);
@@ -318,4 +329,50 @@ test("исключение на нечётной неделе отличает �
     { week: "odd", set: { "5-1": 0 } },
     { week: "odd", reset: ["5-1"] },
   ]);
+});
+
+test("разовая уступка отправляется только для выбранного преподавателя", async () => {
+  const calls = mockApi();
+  render(<App />);
+  await lesson();
+  fireEvent.click(screen.getByText("Расширенные настройки расчёта"));
+  fireEvent.click(screen.getByLabelText(/Разрешить одну пару/));
+  await screen.findByText("Иванова · №15");
+  fireEvent.change(screen.getByLabelText(/Кому/), { target: { value: "15" } });
+  fireEvent.change(screen.getByLabelText("Секунд на вариант"), { target: { value: "10" } });
+  fireEvent.change(screen.getByLabelText("Число вариантов"), { target: { value: "1" } });
+  fireEvent.click(screen.getByText("Запустить с уступкой"));
+  await screen.findByText(/Преподаватель №15/);
+  expect(calls.find(c => c.url.endsWith("/runs"))?.body).toEqual(contract.request);
+});
+
+test("открывает расчёт по номеру и показывает фактическую уступку без нового запуска", async () => {
+  const calls = mockApi();
+  render(<App />);
+  await lesson();
+  fireEvent.click(screen.getByText("Расширенные настройки расчёта"));
+  fireEvent.change(screen.getByLabelText("Номер расчёта"), { target: { value: "41" } });
+  fireEvent.click(screen.getByText("Открыть расчёт"));
+  await screen.findByText(/Неделя 13, день 1, слоты 1-1 — 1 из 2/);
+  expect(screen.getByText(/Вариант №7 · штраф 56/)).toBeTruthy();
+  expect(calls.some(c => c.method === "POST")).toBe(false);
+});
+
+test("не отправляет недопустимую неделю и показывает отказ сервера при личном минимуме", async () => {
+  const calls = mockApi({ rejectAllowance: true });
+  render(<App />);
+  await lesson();
+  fireEvent.click(screen.getByText("Расширенные настройки расчёта"));
+  fireEvent.click(screen.getByLabelText(/Разрешить одну пару/));
+  await screen.findByText("Иванова · №15");
+  fireEvent.change(screen.getByLabelText("Кому"), { target: { value: "15" } });
+  const week = screen.getByLabelText("С недели");
+  fireEvent.change(week, { target: { value: String(contract.invalidWeek) } });
+  fireEvent.click(screen.getByText("Запустить с уступкой"));
+  expect(calls.filter(c => c.method === "POST")).toHaveLength(0);
+  fireEvent.change(week, { target: { value: "13" } });
+  fireEvent.click(screen.getByText("Запустить с уступкой"));
+  await screen.findByText(/Личный минимум преподавателя нельзя изменить/);
+  expect(calls.filter(c => c.method === "POST")).toHaveLength(1);
+  expect(screen.queryByText(/Расчёт №/)).toBeNull();
 });

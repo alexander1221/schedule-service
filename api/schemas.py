@@ -5,6 +5,8 @@ from typing import Any, Literal
 
 from ninja import Field, Schema
 
+from scheduler.constraints import FIRST_LATER_WEEK, VISIT_FLOOR, VISIT_MINIMUM
+
 WeekIn = Literal["both", "odd", "even"]
 
 
@@ -109,18 +111,40 @@ class PinIn(Schema):
 # ------------------------------------------------------------------ запуски расчёта
 
 
-class RunIn(Schema):
+class VisitAllowanceIn(Schema, extra="forbid"):
+    teacher_id: str = Field(pattern=r"^[1-9][0-9]*$")
+    from_week: int = Field(ge=FIRST_LATER_WEEK, strict=True, description=VISIT_MINIMUM.scope)
+    minimum: int = Field(VISIT_FLOOR, ge=VISIT_FLOOR, le=VISIT_FLOOR, strict=True, description=VISIT_MINIMUM.unit)
+
+
+class RunIn(Schema, extra="forbid"):
+    visit_allowance: VisitAllowanceIn | None = None
     time_limit_s: int = Field(300, ge=10, le=7200, description="время на один вариант, с")
     variants: int = Field(3, ge=1, le=10)
     preset_id: int | None = Field(None, description="пресет весов; пусто — отмеченный «по умолчанию»")
-    reference_variant_id: int | None = Field(None, description="пересборка от варианта (минимум изменений)")
+    reference_variant_id: int | None = Field(None, ge=1, description="пересборка от варианта (минимум изменений)")
     workers: int | None = Field(None, ge=1, description="ядер; не больше SOLVER_MAX_WORKERS")
     seed: int = 0
     min_diff: int = Field(10, ge=0)
     name_prefix: str = Field("Вариант", max_length=80)
 
 
+class VisitDeparture(Schema):
+    teacher_id: str
+    week: int
+    day: int
+    slots: list[str]
+    baseline: int
+    actual: int
+
+
 class RunOut(Schema):
+    variant_scores: dict[str, int | None]
+    seed: int
+    min_diff: int
+    name_prefix: str
+    visit_allowance: VisitAllowanceIn | None
+    departures: dict[str, list[VisitDeparture]]
     id: int
     semester_id: int
     status: str = Field(description="queued | running | done | failed | cancelled")
@@ -198,7 +222,7 @@ class CheckIn(Schema):
     moves: list[Move] = Field(default_factory=list, description="перенести занятия и проверить (вариант не меняется)")
 
 
-class RebuildIn(Schema):
+class RebuildIn(Schema, extra="forbid"):
     moves: list[Move] = Field(min_length=1, description="переносы из исходного варианта")
     time_limit_s: int = Field(300, ge=10, le=7200)
     variants: int = Field(1, ge=1, le=10)
