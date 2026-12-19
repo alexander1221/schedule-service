@@ -224,38 +224,42 @@ def cmd_show(a: argparse.Namespace) -> None:
 
 
 def cmd_bench(a: argparse.Namespace) -> None:
-    from .solver import CpSatSolver, SolveParams
+    from .benchmark import environment, measure
+    from .solver import SolveParams
 
+    if min(a.workers, a.time, a.repeat, a.seeds) <= 0:
+        raise ValueError("Число потоков, бюджет, повторы и число задач должны быть положительными")
+    cases = [(seed, tight) for seed in range(1, a.seeds + 1) for tight in a.tightness]
+    if a.case:
+        cases = [(int(seed), float(tight)) for seed, tight in (x.split(":") for x in a.case)]
+    if not all(0 <= tight <= 1 for _, tight in cases):
+        raise ValueError("Теснота должна быть от 0 до 1")
+    env = environment()
     rows = []
-    for seed in range(1, a.seeds + 1):
-        for tight in a.tightness:
-            g = generate(GenParams(seed=seed, tightness=tight))
-            first = [None]
-
-            def progress(pr, first=first):  # type: ignore[no-untyped-def]
-                if first[0] is None:
-                    first[0] = pr.elapsed_s
-
-            t0 = time.monotonic()
-            res = CpSatSolver().solve(
-                g.problem, SolveParams(time_limit_s=a.time, workers=a.workers, seed=seed), progress
+    for repeat in range(1, a.repeat + 1):
+        for seed, tight in cases:
+            params = SolveParams(
+                time_limit_s=a.time, workers=a.workers, seed=seed if a.solver_seed is None else a.solver_seed
             )
-            v = res.variants[0] if res.variants else None
-            row = {
-                "seed": seed,
-                "tightness": tight,
-                "items": len(g.problem.items),
-                "status": res.status.value,
-                "first_s": round(first[0], 1) if first[0] is not None else None,
-                "total_s": round(time.monotonic() - t0, 1),
-                "penalty": v.total if v else None,
-                "planted_penalty": validate(g.problem, g.planted).total,
-                "hard_violations": len(validate(g.problem, v.schedule).hard) if v else None,
-            }
+            row = measure(seed, tight, params, repeat)
+            row["environment"] = env
             rows.append(row)
-            log(json.dumps(row, ensure_ascii=False))
+            log(
+                json.dumps(
+                    {
+                        k: v
+                        for k, v in row.items()
+                        if k not in ("progress", "environment", "breakdown", "planted_breakdown")
+                    },
+                    ensure_ascii=False,
+                )
+            )
+            if a.output:
+                dest = Path(a.output)
+                temp = dest.with_suffix(dest.suffix + ".tmp")
+                temp.write_text(json.dumps(rows, ensure_ascii=False, indent=1), encoding="utf-8")
+                temp.replace(dest)
     if a.output:
-        Path(a.output).write_text(json.dumps(rows, ensure_ascii=False, indent=1), encoding="utf-8")
         ok(f"Результаты бенчмарка → {a.output}")
 
 
@@ -313,6 +317,9 @@ def build_parser() -> argparse.ArgumentParser:
     w.set_defaults(func=cmd_show)
 
     b = sub.add_parser("bench", help="бенчмарк времени и качества на синтетике")
+    b.add_argument("--case", action="append", help="SEED:ТЕСНОТА, вместо сетки --seeds × --tightness, можно повторить")
+    b.add_argument("--repeat", type=int, default=1, help="число повторов серии")
+    b.add_argument("--solver-seed", type=int, help="seed поиска, по умолчанию seed генератора")
     b.add_argument("--seeds", type=int, default=3)
     b.add_argument("--tightness", type=float, nargs="+", default=[0.3, 0.7, 1.0])
     b.add_argument("--time", type=float, default=60)
