@@ -185,9 +185,15 @@ class CpSatSolver:
             st, solver = builder.run(params, v, progress)
             with_rooms: list[Assignment] | None = None
             rounds = 0
+            room_s = 0.0
             while st in (cp_model.OPTIMAL, cp_model.FEASIBLE) and with_rooms is None:
                 try:
-                    with_rooms = assign_rooms(problem, builder.extract(solver), params.profile, params.reference)
+                    assignments = builder.extract(solver)
+                    started = time.monotonic()
+                    try:
+                        with_rooms = assign_rooms(problem, assignments, params.profile, params.reference)
+                    finally:
+                        room_s += time.monotonic() - started
                 except RoomAssignmentError as e:
                     if _stopped(params):
                         break
@@ -219,6 +225,7 @@ class CpSatSolver:
                         "objective": solver.objective_value,
                         "bound": solver.best_objective_bound,
                         "room_cuts": rounds,
+                        "room_s": round(room_s, 4),
                     },
                 )
                 rep = validate(problem, sched, params.profile, params.reference)

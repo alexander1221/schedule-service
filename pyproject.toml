@@ -21,6 +21,7 @@ dev = [
     "pytest-django==4.14.0",
     "ruff==0.17.0",
     "mypy==2.4.0",
+    "coverage==7.18.0",
 ]
 
 [project.scripts]
@@ -66,3 +67,13 @@ ignore_missing_imports = true
 warn_unused_ignores = false
 check_untyped_defs = true
 allow_redefinition = true
+
+[tool.coverage.run]
+branch = true
+source = ["accounts", "api", "mcp_server", "portal", "scheduler", "timetable", "webapp"]
+omit = ["*/migrations/*", "*/tests/*", "*/test_*.py", "*/tests.py"]
+relative_files = true
+
+[tool.coverage.report]
+precision = 2
+show_missing = true

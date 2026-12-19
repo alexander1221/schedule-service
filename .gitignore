@@ -51,3 +51,6 @@ Thumbs.db
 backups/
 staticfiles/
 pytest-report.xml
+coverage.json
+coverage.xml
+frontend/coverage/
