@@ -262,6 +262,7 @@ test("нарушения подсвечены в сетке; щелчок по �
   expect((cell("2-2").querySelector(".lesson") as HTMLElement).className).toContain("bad");
   expect(cell("3-1").className).not.toContain("bad"); // нарушение чётной недели, а смотрим нечётную
   fireEvent.click(screen.getByRole("button", { name: "Группа 1ИТ1: накладка в Ср 1 (чёт.)" }));
+  await waitFor(() => expect(cell("3-1").className).toContain("bad"));
   expect(screen.getByRole("button", { name: "чётная" }).getAttribute("aria-pressed")).toBe("true");
 });
 
