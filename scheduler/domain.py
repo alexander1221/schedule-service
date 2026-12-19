@@ -26,6 +26,8 @@ from enum import StrEnum
 from functools import cached_property
 from itertools import pairwise, product
 
+from .constraints import FIRST_LATER_WEEK, VISIT_BASELINE, VISIT_FLOOR, VISIT_MINIMUM
+
 # ---------------------------------------------------------------- перечисления
 
 
@@ -436,6 +438,15 @@ class Policy:
 # ---------------------------------------------------------------- задача
 
 
+@dataclass(frozen=True)
+class VisitAllowance:
+    """Разовая уступка по унаследованному минимуму в день приезда."""
+
+    teacher_id: str
+    from_week: int
+    minimum: int = VISIT_FLOOR
+
+
 @dataclass
 class Problem:
     semester: Semester
@@ -451,6 +462,34 @@ class Problem:
     blocks: list[SyncBlock] = field(default_factory=list)
     pins: list[Pin] = field(default_factory=list)
     policy: Policy = field(default_factory=Policy)
+
+    visit_allowance: VisitAllowance | None = None
+
+    def allowance_error(self) -> str | None:
+        rule = self.visit_allowance
+        if rule is None:
+            return None
+        teacher = self.teacher_by_id.get(rule.teacher_id)
+        if teacher is None or not any(rule.teacher_id in item.teacher_ids for item in self.items):
+            return "Преподаватель отсутствует в нагрузке семестра"
+        if teacher.minimum_mode != "inherit" or self.teacher_minimum(teacher.id) != (VISIT_BASELINE, True):
+            return "Уступка доступна только при унаследованном обязательном минимуме 2"
+        if (
+            rule.minimum != VISIT_FLOOR
+            or rule.from_week < FIRST_LATER_WEEK
+            or (self.semester.final_week is not None and rule.from_week > self.semester.final_week)
+        ):
+            return "Можно разрешить одну пару после первых двух недель в пределах семестра"
+        return None
+
+    def period_minimum(self, kind: str, key: str, week: int, baseline: int) -> int:
+        rule = self.visit_allowance
+        if kind == "teacher" and rule and rule.teacher_id == key and week >= rule.from_week:
+            # Даже для повреждённого снимка личный предел остаётся обязательным.
+            if self.teacher_by_id[key].minimum_mode != "inherit":
+                return baseline
+            return VISIT_MINIMUM.minimum(baseline, rule.minimum)
+        return baseline
 
     # ---- индексы (problem считается неизменяемым после построения)
 

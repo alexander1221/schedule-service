@@ -35,6 +35,7 @@ EXPECTED = {
     "pin_lesson",
     "unpin_lesson",
     "check_semester",
+    "start_calculation",
     "start_rebuild",
     "run_status",
     "stop_run",
@@ -71,6 +72,31 @@ class FakeApi(BaseHTTPRequestHandler):
         if self.headers.get("Authorization") != f"Bearer {TOKEN}":
             return self._send(401, {"detail": "Unauthorized"})
         p = self.path
+        if (method, p) in {("POST", "/api/v1/semesters/1/runs"), ("GET", "/api/v1/runs/41")}:
+            contract = json.loads((ROOT / "frontend/src/visit-contract.json").read_text(encoding="utf-8"))
+            request = contract["request"]
+            if method == "POST" and body != request:
+                return self._send(422, {"detail": "Неверные параметры запуска"})
+            return self._send(
+                201 if method == "POST" else 200,
+                {
+                    **request,
+                    "id": 41,
+                    "semester_id": 1,
+                    "status": "done",
+                    "status_label": "готово",
+                    "variants_requested": request["variants"],
+                    "variant_ids": [7],
+                    "workers": 1,
+                    "preset_id": None,
+                    "seed": 0,
+                    "min_diff": 10,
+                    "name_prefix": "Вариант",
+                    "message": "",
+                    "departures": {"7": contract["departures"]},
+                    "variant_scores": {"7": contract["score"]},
+                },
+            )
         if p == "/api/v1/me":
             return self._send(
                 200,
@@ -107,6 +133,9 @@ class FakeApi(BaseHTTPRequestHandler):
 
     def do_GET(self):
         self._handle("GET")
+
+    def do_POST(self):
+        self._handle("POST")
 
     def do_PATCH(self):
         self._handle("PATCH")
@@ -223,3 +252,29 @@ def mcp_version():
     from importlib.metadata import version
 
     return version("mcp")
+
+
+def test_calculation_protocol_and_cli(api_url):
+    """Реальные процессы MCP и CLI продолжают расчёт по номеру через тестовый HTTP-сервер."""
+
+    async def body(s):
+        return await s.call_tool(
+            "start_calculation",
+            {"semester_id": 1, "teacher_id": 15, "from_week": 13, "time_limit_s": 10, "variants": 1},
+        )
+
+    started = session_run(api_url, body)
+    assert not f(started, "isError", "is_error"), text(started)
+    assert "Расчёт 41" in text(started)
+    result = subprocess.run(
+        [sys.executable, "-m", "mcp_server.service_cli", "--server", api_url, "--json", "status", "41"],
+        env={**_env(api_url), "PYTHONIOENCODING": "utf-8"},
+        cwd=ROOT,
+        capture_output=True,
+        encoding="utf-8",
+        timeout=30,
+    )
+    assert result.returncode == 0, result.stderr
+    report = json.loads(result.stdout)
+    assert report["id"] == 41 and report["visit_allowance"]["from_week"] == 13
+    assert [entry["week"] for entry in report["departures"]["7"]] == [13, 14]

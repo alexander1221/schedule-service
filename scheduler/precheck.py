@@ -61,6 +61,9 @@ def precheck(p: Problem) -> list[Finding]:
     def warn(code: str, msg: str) -> None:
         out.append(Finding("warning", code, msg))
 
+    if error := p.allowance_error():
+        err("visit_allowance", error)
+
     # ---------------------------------------------------- ссылочная целостность
     ids = [it.id for it in p.items]
     if len(set(ids)) != len(ids):
@@ -301,6 +304,26 @@ def precheck(p: Problem) -> list[Finding]:
                 "teacher_tight",
                 f"У {t.name} почти не осталось свободы: {load} пар за цикл на {avail} доступных слотов",
             )
+
+    # После окончания короткого курса еженедельный приезд может остаться без второй пары.
+    # Мигающие и переводимые в онлайн пары учитываем только в верхней оценке.
+    for kind, key, baseline, member_ids in p.period_minima():
+        if kind != "teacher" or not p.teacher_minimum(key)[1]:
+            continue
+        members = [p.item_by_id[i] for i in member_ids]
+        for week in p.later_week_samples(member_ids):
+            required = p.period_minimum(kind, key, week, baseline)
+            active_items = [it for it in members if p.active_in_week(it, week)]
+            if not any(it.weekly_count and not it.allow_online for it in active_items):
+                continue
+            possible_pairs = sum(it.weekly_count + it.blink_count for it in active_items)
+            if possible_pairs < required:
+                err(
+                    "teacher_min_day",
+                    f"{p.teacher_by_id[key].name}, неделя {week}: обязателен приезд, "
+                    f"доступно пар на площадке — {possible_pairs}, обязательный минимум — {required}",
+                )
+                break
 
     # ---------------------------------------------------- группы (по «клеткам» студентов)
     for g in p.groups:

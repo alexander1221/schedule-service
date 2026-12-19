@@ -58,6 +58,7 @@ class Report:
     breakdown: dict[Crit, int] = field(default_factory=lambda: {c: 0 for c in Crit})
     issues: list[Issue] = field(default_factory=list)
     total: int = 0
+    departures: list[dict[str, Any]] = field(default_factory=list)
 
     @property
     def ok(self) -> bool:
@@ -99,6 +100,8 @@ def validate(
     p = problem
     prof = profile or WeightProfile()
     rep = Report()
+    if error := p.allowance_error():
+        rep.hard.append(Violation("visit_allowance", error))
     grid = p.grid
     # место по умолчанию для нарушений, найденных при разборе одного события (слот, неделя, элементы)
     at: dict[str, Any] = {}
@@ -542,8 +545,9 @@ def validate(
                         else:
                             add(Crit.TEACHER_MIN_DAY, t_min - onsite, message)
 
-    for kind, entity_id, minimum, member_ids in p.period_minima():
+    for kind, entity_id, baseline, member_ids in p.period_minima():
         for number in p.later_week_samples(member_ids):
+            minimum = p.period_minimum(kind, entity_id, number, baseline)
             parity = p.week_parity(number)
             daily: dict[int, set[str]] = defaultdict(set)
             for a in good:
@@ -555,6 +559,22 @@ def validate(
                 ):
                     daily[grid.slot_by_id[a.slot_id].day].add(a.slot_id)
             for day, slots in daily.items():
+                if minimum <= len(slots) < baseline:
+                    rep.departures.append(
+                        dict(
+                            teacher_id=entity_id,
+                            week=number,
+                            day=day,
+                            slots=sorted(slots),
+                            baseline=baseline,
+                            actual=len(slots),
+                        )
+                    )
+                    add(
+                        Crit.TEACHER_MIN_DAY,
+                        baseline - len(slots),
+                        f"{entity_id}, неделя {number}, день {day}: разрешённая уступка",
+                    )
                 if len(slots) < minimum:
                     who = p.teacher_by_id[entity_id].name if kind == "teacher" else p.group_by_id[entity_id].name
                     message = f"{who}, неделя {number}, день {day}: {len(slots)} пар при минимуме {minimum}"

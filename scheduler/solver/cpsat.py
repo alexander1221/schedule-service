@@ -267,6 +267,7 @@ class _Builder:
         self.unit_of_item: dict[str, Unit] = {}
         self.merge_var: dict[str, Lit] = {}
         self.online_pairs: list[Lit] = []
+        self.visit_deficits: list[Expr] = []
         self.crit: dict[Crit, list[Expr]] = defaultdict(list)
         self.with_assumptions = assumptions
         #: Наборы аудиторий-отсечения, найденные на этапе 2.
@@ -482,8 +483,9 @@ class _Builder:
 
     def _period_minima(self) -> None:
         p = self.p
-        for kind, key, minimum, items in p.period_minima():
+        for kind, key, baseline, items in p.period_minima():
             for week in p.later_week_samples(items):
+                minimum = p.period_minimum(kind, key, week, baseline)
                 k = p.week_parity(week)
                 active = {i for i in items if p.active_in_week(p.item_by_id[i], week)}
                 units = [u for u in self.units if any(it.id in active for it in u.items)]
@@ -502,10 +504,12 @@ class _Builder:
                             occupied.append(self._or(f"active[{kind},{key},{week},{slot.id}]", terms, exact=True))
                     if not occupied:
                         continue
-                    if kind == "teacher" and not p.teacher_minimum(key)[1]:
+                    if minimum < baseline or (kind == "teacher" and not p.teacher_minimum(key)[1]):
                         name = f"later_min[{key},{day},{week}]"
                         came = self._or(name, occupied, exact=False)
-                        penalty = self._pos(name + "_cost", minimum * came - sum(occupied), minimum)
+                        penalty = self._pos(name + "_cost", baseline * came - sum(occupied), baseline)
+                        if minimum < baseline:
+                            self.visit_deficits.append(penalty)
                         self.crit[Crit.TEACHER_MIN_DAY].append(penalty)
                     else:
                         for slot_used in occupied:
@@ -1079,29 +1083,34 @@ class _Builder:
             self._hint_from(feas)
             if progress:
                 progress(Progress(variant + 1, "первое допустимое", feas.wall_time, 1, None, None))
+        priorities: list[tuple[str, Expr]] = []
         if self.online_pairs:
-            levels.insert(0, [])
+            priorities.append(("минимум переводов в онлайн", sum(self.online_pairs)))
+        if self.visit_deficits:
+            priorities.append(("минимум уступок по дням приезда", sum(self.visit_deficits)))
+        stages = len(priorities) + len(levels)
         proven = True
-        for li, lv in enumerate(levels):
+        for li in range(stages):
             if _stopped(params):
                 break
-            obj = self._expr(lv) if lv else sum(self.online_pairs)
+            if li < len(priorities):
+                stage, obj = priorities[li]
+            else:
+                stage = f"уровень {li + 1}/{stages}" if stages > 1 else "слоты"
+                obj = self._expr(levels[li - len(priorities)])
             self.m.clear_objective()
             self.m.minimize(obj)
             remaining = budget - (time.monotonic() - t_start)
-            share = remaining / (len(levels) - li)
+            share = remaining / (stages - li)
             previous_status, previous_solver = st, solver
             solver = cp_model.CpSolver()
             solver.parameters.max_time_in_seconds = max(share, 1.0)
             solver.parameters.num_workers = params.workers
             solver.parameters.random_seed = params.seed + variant
             solver.parameters.log_search_progress = params.log_search
-            stage = f"уровень {li + 1}/{len(levels)}" if len(levels) > 1 else "слоты"
-            if not lv:
-                stage = "минимум переводов в онлайн"
             cb = _Callback(variant, stage, progress)
             st = _solve(solver, self.m, params.stop, cb)
-            if self.online_pairs:
+            if priorities:
                 if st == cp_model.UNKNOWN and previous_status in (cp_model.OPTIMAL, cp_model.FEASIBLE):
                     return cp_model.FEASIBLE, previous_solver
                 proven = proven and st == cp_model.OPTIMAL
@@ -1109,7 +1118,7 @@ class _Builder:
                     st = cp_model.FEASIBLE
             if st not in (cp_model.OPTIMAL, cp_model.FEASIBLE) or _stopped(params):
                 break  # при остановке — берём лучшее найденное на этом уровне
-            if li < len(levels) - 1:
+            if li < stages - 1:
                 best = round(solver.objective_value)
                 self.m.add(obj <= best)
                 self.m.clear_hints()

@@ -11,7 +11,7 @@ from typing import Any
 from django.db import transaction
 
 from scheduler.criteria import PRESETS, Crit, Mode, WeightProfile
-from scheduler.domain import Assignment, Problem, Schedule, Week
+from scheduler.domain import Assignment, Problem, Schedule, VisitAllowance, Week
 from scheduler.serialization import problem_from_dict, problem_to_dict
 from scheduler.solver import CpSatSolver, ProgressCallback, SolveParams, SolveResult
 from scheduler.validator import Report, validate
@@ -71,7 +71,7 @@ def save_variant(
         created_by=user if getattr(user, "pk", None) else None,
         solver=str(schedule.meta.get("solver", "")),
         solver_status=solver_status,
-        params=params or {},
+        params={**(params or {}), **({"departures": rep.departures} if problem.visit_allowance else {})},
         problem_snapshot=problem_to_dict(problem),
         breakdown={c.value: n for c, n in rep.breakdown.items() if n},
         total=rep.total,
@@ -152,6 +152,8 @@ def run_and_save(
     run: m.SolveRun | None = None,
 ) -> tuple[SolveResult, list[m.ScheduleVariant]]:
     problem = build_problem(sem)
+    if run and run.visit_allowance:
+        problem.visit_allowance = VisitAllowance(**run.visit_allowance)
     result = CpSatSolver().solve(problem, params, progress)
     saved = []
     for i, var in enumerate(result.variants, start=1):

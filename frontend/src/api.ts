@@ -50,6 +50,8 @@ const q = (params: Record<string, string | number | undefined>) =>
   ).toString();
 
 export const api = {
+  teachers: (id: number) => request<{ id: number; name: string }[]>("GET", `/semesters/${id}/teachers`),
+  calculate: (id: number, body: object) => request<Run>("POST", `/semesters/${id}/runs`, body),
   me: () => request<Me>("GET", "/me"),
   semesters: () => request<Semester[]>("GET", "/semesters"),
   semester: (id: number) => request<Semester>("GET", `/semesters/${id}`),

@@ -293,7 +293,14 @@ def pin_delete(request: HttpRequest, pin_id: int):  # type: ignore[no-untyped-de
 
 
 def _run_out(r: m.SolveRun, log: bool = False) -> s.RunOut:
+    variants = list(r.variants.all())
     return s.RunOut(
+        variant_scores={str(v.pk): v.total for v in variants},
+        seed=r.seed,
+        min_diff=r.min_diff,
+        name_prefix=r.name_prefix,
+        visit_allowance=r.visit_allowance,
+        departures={str(v.pk): v.params.get("departures", []) for v in variants if r.visit_allowance},
         id=r.pk,
         semester_id=r.semester_id,
         status=r.status,
@@ -311,7 +318,7 @@ def _run_out(r: m.SolveRun, log: bool = False) -> s.RunOut:
         progress=r.progress or {},
         message=r.message,
         solver_status=r.solver_status,
-        variant_ids=[v.pk for v in r.variants.all()],
+        variant_ids=[v.pk for v in variants],
         log=r.log if log else None,
     )
 
@@ -338,6 +345,7 @@ def run_create(request: HttpRequest, sem_id: int, body: s.RunIn):  # type: ignor
     try:
         run = enqueue(
             sem,
+            visit_allowance=body.visit_allowance.model_dump() if body.visit_allowance else None,
             time_limit_s=body.time_limit_s,
             variants=body.variants,
             workers=body.workers,
@@ -348,6 +356,8 @@ def run_create(request: HttpRequest, sem_id: int, body: s.RunIn):  # type: ignor
             name_prefix=body.name_prefix,
             user=request.user,
         )
+    except ValueError as e:
+        return Status(400, s.Error(detail=str(e)))
     except RunConflict as e:
         return Status(409, s.Conflict(detail=str(e), active_run_id=e.active.pk if e.active else None))
     log_change(request, run, "Расчёт поставлен в очередь", ADDITION)
@@ -410,6 +420,8 @@ def variant_detail(request: HttpRequest, variant_id: int) -> s.VariantDetail:
 def variant_approve(request: HttpRequest, variant_id: int):  # type: ignore[no-untyped-def]
     require(request, "timetable.change_schedulevariant")
     v = _variant(variant_id)
+    if getattr(request, "api_token", None) and v.problem_snapshot["problem"].get("visit_allowance"):
+        raise HttpError(403, "Вариант с уступкой утверждает диспетчер в личной сессии")
     try:
         approve_variant(v)
     except ApproveError as e:

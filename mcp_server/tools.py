@@ -12,6 +12,7 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Any, Literal
 
+from .calculations import describe, run_parameters, start_run
 from .client import ApiClient, ApiError
 
 DAYS = {1: "Пн", 2: "Вт", 3: "Ср", 4: "Чт", 5: "Пт", 6: "Сб"}
@@ -178,6 +179,39 @@ def make_tools(api: ApiClient) -> list[ToolSpec]:
             out += [f"  ! {x}" for x in r["warnings"][:10]]
         return "\n".join(out)
 
+    def start_calculation(
+        semester_id: int,
+        teacher_id: int | None = None,
+        from_week: int | None = None,
+        reference_variant_id: int | None = None,
+        time_limit_s: int | None = None,
+        variants: int | None = None,
+        workers: int | None = None,
+        seed: int | None = None,
+        min_diff: int | None = None,
+        preset_id: int | None = None,
+        name_prefix: str | None = None,
+    ) -> str:
+        """Новый расчёт или пересборка от явно указанного варианта.
+        Только вместе teacher_id и from_week разрешают одну пару вместо двух с указанной недели.
+        Время в секундах на вариант."""
+        return describe(
+            start_run(
+                api,
+                semester_id,
+                teacher_id,
+                from_week,
+                reference_variant_id=reference_variant_id,
+                time_limit_s=time_limit_s,
+                variants=variants,
+                workers=workers,
+                seed=seed,
+                min_diff=min_diff,
+                preset_id=preset_id,
+                name_prefix=name_prefix,
+            )
+        )
+
     def start_rebuild(
         semester_id: int, minutes: float = 5, variants: int = 2, from_variant_id: int | None = None
     ) -> str:
@@ -205,7 +239,11 @@ def make_tools(api: ApiClient) -> list[ToolSpec]:
     def run_status(run_id: int) -> str:
         """Ход и итог расчёта: состояние, текущий штраф, готовые варианты (их id — для compare_variants)."""
         r = api.get(f"/runs/{run_id}")
+        if r.get("visit_allowance"):
+            return describe(r)
         line = f"Расчёт {run_id}: {r['status_label']}."
+        if "visit_allowance" in r:
+            line += " " + " · ".join(run_parameters(r)) + "."
         p = r["progress"] or {}
         if r["status"] == "running" and p:
             est = f", оценка штрафа {p['objective']:.0f}" if p.get("objective") is not None else ""
@@ -215,6 +253,10 @@ def make_tools(api: ApiClient) -> list[ToolSpec]:
         if r["message"]:
             line += " " + r["message"]
         if r["variant_ids"]:
+            scores = r.get("variant_scores", {})
+            details = [f"№{vid} — {scores[str(vid)]}" for vid in r["variant_ids"] if scores.get(str(vid)) is not None]
+            if details:
+                line += f" Штрафы: {', '.join(details)}."
             line += f" Варианты: {', '.join(str(x) for x in r['variant_ids'])}."
         return line
 
@@ -303,6 +345,7 @@ def make_tools(api: ApiClient) -> list[ToolSpec]:
         ToolSpec(pin_lesson, "Закрепить занятие", read_only=False),
         ToolSpec(unpin_lesson, "Снять закрепление", read_only=False, destructive=True),
         ToolSpec(check_semester, "Проверить данные семестра"),
+        ToolSpec(start_calculation, "Начать расчёт", read_only=False),
         ToolSpec(start_rebuild, "Запустить пересборку", read_only=False),
         ToolSpec(run_status, "Ход расчёта"),
         ToolSpec(stop_run, "Остановить расчёт", read_only=False),

@@ -137,3 +137,97 @@ def test_personal_minimum_precheck_respects_hard_maximum():
     t.minimum_mode = "soft"
     assert not any(f.code == "teacher_min_day" for f in precheck(p))
     assert solve(p).variants
+
+
+def test_visit_allowance_applies_only_after_boundary():
+    from scheduler.domain import VisitAllowance
+
+    p = tiny()
+    p.policy.teacher_min_per_day_hard = True
+    add_item(p, "short", teaching_weeks=12)
+    add_item(p, "long")
+    strict = problem_to_dict(p)
+    p.visit_allowance = VisitAllowance("t1", 13)
+    schedule = solve(p).variants[0].schedule
+    report = validate(problem_from_dict(problem_to_dict(p)), schedule)
+    assert report.ok and {d["week"] for d in report.departures} == {13, 14}
+    assert not validate(problem_from_dict(strict), schedule).ok
+    p.teachers[0].prefs = {slot.id: -2 for slot in p.slots}
+    assert any(v.code == "teacher_forbidden" for v in validate(p, schedule).hard)
+    assert not solve(p).variants
+    p.teachers[0].prefs.clear()
+    p.visit_allowance = VisitAllowance("t1", 14)
+    assert not validate(p, schedule).ok and not solve(p).variants
+    p.teachers[0].minimum_mode = "hard"
+    p.teachers[0].onsite_minimum = 2
+    assert any(x.code == "visit_allowance" for x in precheck(p))
+    assert not validate(p, schedule).ok and not solve(p).variants
+
+
+def test_avoid_allowance_before_optimizing_changes():
+    from scheduler.criteria import WeightProfile
+    from scheduler.domain import VisitAllowance
+
+    p = tiny(days=[1, 2])
+    p.policy.teacher_min_per_day_hard = True
+    p.visit_allowance = VisitAllowance("t1", 13)
+    ref = Schedule([])
+    for day in (1, 2):
+        add_item(p, f"short{day}", teaching_weeks=12)
+        add_item(p, f"long{day}")
+        ref.assignments.extend(
+            [
+                Assignment(f"short{day}", Week.BOTH, f"{day}-1", "r1"),
+                Assignment(f"long{day}", Week.BOTH, f"{day}-2", "r1"),
+            ]
+        )
+    assert validate(p, ref).departures
+    result = solve(p, reference=ref, profile=WeightProfile(weights={Crit.CHANGES: 1000, Crit.TEACHER_MIN_DAY: 0}))
+    assert not validate(p, result.variants[0].schedule).departures
+
+
+def test_period_precheck_uses_effective_minimum_and_skips_optional_visits():
+    from scheduler.domain import VisitAllowance
+
+    p = tiny()
+    p.policy.teacher_min_per_day_hard = True
+    add_item(p, "short", teaching_weeks=12)
+    long = add_item(p, "long")
+
+    def complaints():
+        return [f.message for f in precheck(p) if f.code == "teacher_min_day"]
+
+    assert "неделя 13" in complaints()[0]
+    p.visit_allowance = VisitAllowance("t1", 14)
+    assert "неделя 13" in complaints()[0]
+    p.visit_allowance = VisitAllowance("t1", 13)
+    assert not complaints()
+    p.visit_allowance = None
+    long.allow_online = True
+    assert not complaints()
+    long.allow_online = False
+    long.pairs_per_cycle = 1
+    assert not complaints()
+
+
+def test_strictest_floor_and_protected_rules():
+    from scheduler.constraints import CONSTRAINTS, VISIT_MINIMUM
+
+    assert VISIT_MINIMUM.minimum(2) == 2
+    assert VISIT_MINIMUM.minimum(2, 0) == 1
+    assert VISIT_MINIMUM.minimum(2, 2, 1) == VISIT_MINIMUM.minimum(2, 1, 2) == 2
+    for rule in CONSTRAINTS.values():
+        if rule is not VISIT_MINIMUM:
+            assert rule.max_deviation == 0 and rule.minimum(2, 0) == 2
+
+
+def test_allowance_requires_workload_even_in_standalone_snapshot():
+    from scheduler.domain import VisitAllowance
+
+    p = tiny(n_teachers=2)
+    p.policy.teacher_min_per_day_hard = True
+    add_item(p, "long")
+    p.visit_allowance = VisitAllowance("t2", 13)
+    assert any(f.code == "visit_allowance" for f in precheck(p))
+    assert any(v.code == "visit_allowance" for v in validate(p, Schedule([])).hard)
+    assert not solve(p).variants

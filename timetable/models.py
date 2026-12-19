@@ -963,6 +963,7 @@ class SolveRun(models.Model):
     heartbeat_at = models.DateTimeField("последний отклик", null=True, blank=True)
 
     # параметры
+    visit_allowance = models.JSONField(null=True, blank=True, editable=False)
     time_limit_s = models.FloatField("время на вариант, с", default=300)
     variants_requested = models.PositiveSmallIntegerField("вариантов", default=3)
     workers = models.PositiveSmallIntegerField("ядер", default=4)
