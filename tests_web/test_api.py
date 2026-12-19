@@ -123,6 +123,9 @@ def test_prefs_patch_merges_and_validates(api, synthetic):
     t = api.get(f"{API}/semesters/{sem.pk}/teachers").json()[0]
     url = f"{API}/semesters/{sem.pk}/teachers/{t['id']}/prefs"
     before = api.get(url).json()["prefs"]
+    odd = jpatch(api, url, {"week": "odd", "set": {"5-4": 0}}).json()
+    assert odd["odd_prefs"] == {"5-4": 0} and odd["prefs"] == before and not odd["even_prefs"]
+    assert jpatch(api, url, {"week": "odd", "reset": ["5-4"]}).json()["odd_prefs"] == {}
     r = jpatch(api, url, {"set": {"5-4": -2, "4-6": 2}})
     assert r.status_code == 200, r.content
     got = r.json()["prefs"]

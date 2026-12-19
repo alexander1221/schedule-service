@@ -33,7 +33,7 @@ Caddy после `collectstatic`. В git нет ни `node_modules`, ни `dist`
 сравнивается по составу (`sameEntry`), а не по объекту — карточки пересоздаются при каждой отрисовке.
 
 **Утверждение и пожелания (0.12.0)** — те же запросы API, что и в админке: `POST /variants/{id}/approve`,
-`GET/PATCH /semesters/{id}/teachers/{tid}/prefs` (по одному слоту).
+`GET/PATCH /semesters/{id}/teachers/{tid}/prefs` (один слот, день или номер пары, общая сетка или исключения для показанной недели).
 
 ## Команды
 

@@ -37,7 +37,8 @@ function mockApi(opts: { me401?: boolean; draft?: boolean; rebuildConflict?: boo
   const variants = [
     { id: 7, semester_id: 1, name: "Осень", status: opts.draft ? "draft" : "approved", total: 100, changes: null, room_changes: null },
   ];
-  let prefs: Record<string, number> = { "5-1": -2 };
+  const odd_prefs: Record<string, number> = {};
+  const prefs: Record<string, number> = { "5-1": -2 };
   const json = (status: number, body: unknown) =>
     Promise.resolve(new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json" } }));
   const fetchMock = vi.fn((input: RequestInfo | URL, init?: RequestInit) => {
@@ -75,8 +76,12 @@ function mockApi(opts: { me401?: boolean; draft?: boolean; rebuildConflict?: boo
       return json(200, variants[0]);
     }
     if (p === "/semesters/1/teachers/15/prefs") {
-      if (method === "PATCH") prefs = { ...prefs, ...(body as { set: Record<string, number> }).set };
-      return json(200, { teacher: { id: 15, name: "Иванова А.А." }, semester_id: 1, prefs });
+      if (method === "PATCH") {
+        const target = body.week === "odd" ? odd_prefs : prefs;
+        Object.assign(target, body.set);
+        for (const key of body.reset ?? []) delete target[key];
+      }
+      return json(200, { teacher: { id: 15, name: "Иванова А.А." }, semester_id: 1, prefs, odd_prefs, even_prefs: {} });
     }
     if (p.startsWith("/variants/") && p.includes("/grid")) {
       const query = new URLSearchParams(p.split("?")[1]);
@@ -293,4 +298,24 @@ test("пожелания преподавателя в его сетке: пок
   expect(calls.find((c) => c.method === "PATCH")!.body).toEqual({ set: { "5-1": 2 } });
   expect(cell("5-1").className).toContain("pref2");
   expect((await lesson()).getAttribute("draggable")).toBe("false"); // в режиме пожеланий не перетаскиваем
+});
+
+test("исключение на нечётной неделе отличает ноль от наследования", async () => {
+  const calls = mockApi();
+  render(<App />);
+  await lesson();
+  fireEvent.click(screen.getByRole("button", { name: "Преподаватель" }));
+  fireEvent.click(await screen.findByRole("button", { name: "Пожелания" }));
+  const sel = await screen.findByRole("combobox", { name: "Пожелание: Пт, 1-я пара" }) as HTMLSelectElement;
+  fireEvent.click(screen.getByRole("checkbox", { name: "Только нечётная неделя" }));
+  expect(sel.value).toBe("inherit");
+  fireEvent.change(sel, { target: { value: "0" } });
+  await waitFor(() => expect(sel.value).toBe("0"));
+  fireEvent.change(sel, { target: { value: "inherit" } });
+  await waitFor(() => expect(sel.value).toBe("inherit"));
+  expect(cell("5-1").className).toContain("pref-2");
+  expect(calls.filter((c) => c.method === "PATCH").map((c) => c.body)).toEqual([
+    { week: "odd", set: { "5-1": 0 } },
+    { week: "odd", reset: ["5-1"] },
+  ]);
 });

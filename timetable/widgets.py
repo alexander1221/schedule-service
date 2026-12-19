@@ -42,10 +42,22 @@ _SCRIPT = """
 <script>
 (function(){
  const C=%s;
- function paint(s){const c=C[s.value],on=c&&c!=='transparent';
+ function paint(s){
+  const common=s.form?.elements.namedItem(s.name.replace(/^(odd|even)_prefs__/, 'prefs__'));
+  if(common && common!==s){
+   s.options[0].text='Общая · '+common.selectedOptions[0].text;
+  }
+  const value=s.value==='inherit'?common?.value:s.value;
+  const c=C[value],on=c&&c!=='transparent';
   s.style.background=on?c:'';s.style.color=on?'#111':'';}
  const grid=document.currentScript.previousElementSibling;
- grid.querySelectorAll('.pref-cell').forEach(paint);
+ grid.querySelectorAll('.pref-cell').forEach(cell=>{
+  paint(cell);
+  if(cell.options[0].value==='inherit'){
+   const common=cell.form?.elements.namedItem(cell.name.replace(/^(odd|even)_prefs__/, 'prefs__'));
+   common?.addEventListener('change',()=>paint(cell));
+  }
+ });
  grid.querySelectorAll('select[data-day]').forEach(mode=>{
   const input=grid.querySelector('input[name="maximum_'+mode.dataset.day+'"]');
   if(!input)return;
@@ -66,7 +78,7 @@ _SCRIPT = """
    : Array.from(header.parentElement.cells).slice(1);
   for(const td of cells){
    const cell=td.querySelector('.pref-cell');
-   if(cell && !cell.disabled){cell.value=source.value;paint(cell);}
+   if(cell && !cell.disabled){cell.value=source.value;cell.dispatchEvent(new Event('change',{bubbles:true}));}
   }
   source.value='';
  });
@@ -84,12 +96,14 @@ class PrefGridWidget(forms.Widget):
         pair_labels: dict[int, str] | None = None,
         disabled: bool = False,
         teacher: bool = False,
+        overrides: bool = False,
     ):
         super().__init__(attrs)
         self.days = days or [1, 2, 3, 4, 5]
         self.pairs = pairs or [1, 2, 3, 4, 5, 6, 7]
         self.pair_labels = pair_labels or {}  # «1 · 09:30–11:00» вместо «1» (страница преподавателя)
         self.disabled = disabled
+        self.overrides = overrides
         self.limit_rows: list[tuple[str, list[Any]]] = []
         self.scale = [*SCALE, (PREF_ONLINE_ONLY, "Онлайн — только онлайн")] if teacher else SCALE
 
@@ -104,10 +118,14 @@ class PrefGridWidget(forms.Widget):
     def render(self, name: str, value: Any, attrs: dict[str, Any] | None = None, renderer: Any = None) -> SafeString:
         vals = self.format_value(value)
 
+        choices: list[tuple[int | str, str]] = [*self.scale]
+        if self.overrides:
+            choices.insert(0, ("inherit", "Общая"))
+
         def bulk(caption: str, label: str) -> str:
             if self.disabled:
                 return ""
-            options = format_html_join("", '<option value="{}">{}</option>', self.scale)
+            options = format_html_join("", '<option value="{}">{}</option>', choices)
             return format_html(
                 '<select class="pref-bulk" aria-label="{}" title="{}">'
                 '<option value="" disabled selected>{}</option>{}</select>',
@@ -130,11 +148,11 @@ class PrefGridWidget(forms.Widget):
             cells = []
             for d in self.days:
                 key = f"{d}-{p}"
-                cur = vals.get(key, 0)
+                cur = vals.get(key, "inherit" if self.overrides else 0)
                 opts = format_html_join(
                     "",
                     '<option value="{}"{}>{}</option>',
-                    ((v, mark_safe(" selected") if v == cur else "", label.split(" ")[0]) for v, label in self.scale),
+                    ((v, mark_safe(" selected") if v == cur else "", label.split(" ")[0]) for v, label in choices),
                 )
                 cells.append(
                     format_html(
@@ -190,7 +208,7 @@ class PrefGridWidget(forms.Widget):
                     v = int(data.get(k))
                 except (TypeError, ValueError):
                     continue
-                if v:
+                if v or self.overrides:
                     out[k[len(prefix) :]] = v
                 else:
                     out.pop(k[len(prefix) :], None)

@@ -118,20 +118,29 @@ def me(request: HttpRequest) -> HttpResponse:
         if not editable:
             messages.error(request, "Срок сдачи пожеланий прошёл — изменения не приняты. Напишите диспетчеру.")
             return redirect(f"{request.path}?semester={sem.pk}")
-        grid = PrefGridWidget(days, pairs, teacher=True).value_from_datadict(request.POST, None, "prefs")
         allowed = {f"{d}-{p}" for d in days for p in pairs}
-        grid = {k: v for k, v in grid.items() if k in allowed}
-        grid.update({k: v for k, v in (av.prefs or {}).items() if k not in allowed})  # вне сетки — как было
+        grids = {}
         try:
-            validate_teacher_pref_grid(grid)
+            for field in ("prefs", "odd_prefs", "even_prefs"):
+                widget = PrefGridWidget(days, pairs, teacher=True, overrides=field != "prefs")
+                if widget.value_omitted_from_data(request.POST, None, field):
+                    continue
+                grid = widget.value_from_datadict(request.POST, None, field)
+                grid = {k: v for k, v in grid.items() if k in allowed}
+                grid.update({k: v for k, v in getattr(av, field).items() if k not in allowed})
+                validate_teacher_pref_grid(grid)
+                grids[field] = grid
         except ValidationError as e:
             messages.error(request, "; ".join(e.messages))
         else:
-            av.prefs, av.submitted_at = grid, timezone.now()
-            av.save(update_fields=["prefs", "submitted_at"])
+            for field, value in grids.items():
+                setattr(av, field, value)
+            av.submitted_at = timezone.now()
+            av.save(update_fields=[*grids, "submitted_at"])
             messages.success(request, "Пожелания сохранены. Их можно менять до срока сдачи.")
             return redirect(f"{request.path}?semester={sem.pk}")
     widget = PrefGridWidget(days, pairs, teacher=True, pair_labels=times, disabled=not editable)
+    override = PrefGridWidget(days, pairs, teacher=True, pair_labels=times, disabled=not editable, overrides=True)
     counts = {v: sum(1 for x in (av.prefs or {}).values() if x == v) for v, _ in widget.scale if v}
     ctx: dict[str, Any] = {
         "teacher": teacher,
@@ -139,6 +148,8 @@ def me(request: HttpRequest) -> HttpResponse:
         "sem": sem,
         "av": av,
         "editable": editable,
+        "odd_grid": override.render("odd_prefs", av.odd_prefs),
+        "even_grid": override.render("even_prefs", av.even_prefs),
         "grid_html": widget.render("prefs", av.prefs or {}),
         "counts": [(label, COLORS[v], counts[v]) for v, label in widget.scale if v],
         "items": _items(teacher, sem),

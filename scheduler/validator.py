@@ -298,8 +298,8 @@ def validate(
             if t in it.teacher_ids and not p.period_allows(t, sid, p.teaching_weeks(it), k):
                 msg = f"{tn}: {_sl(p, sid)} должна освободиться с недели {p.teacher_by_id[t].free_from_week[sid]}"
                 hard(Violation("teacher_free_from_week", msg, sid, k.value, (iid,)))
-        if any(not p.teacher_available(t, sid, actual_format(i, k, sid)) for i in t_items[(t, k, sid)]):
-            reason = "не могу" if p.teacher_pref(t, sid) == PREF_FORBIDDEN else "только онлайн"
+        if any(not p.teacher_available(t, sid, actual_format(i, k, sid), k) for i in t_items[(t, k, sid)]):
+            reason = "не могу" if p.teacher_pref(t, sid, k) == PREF_FORBIDDEN else "только онлайн"
             msg = f"{tn} поставлен в {_sl(p, sid)}, где отмечено «{reason}»"
             hard(Violation("teacher_forbidden", msg, sid, k.value, tuple(t_items[(t, k, sid)])))
 
@@ -379,7 +379,7 @@ def validate(
             for i in t_items[(t, k, sid)]
         ):
             add(Crit.TEACHER_PREF, cost.get(-1, 0), f"{p.teacher_by_id[t].name}: пожелание освободить {_sl(p, sid)}")
-        pv = p.teacher_pref(t, sid)
+        pv = p.teacher_pref(t, sid, k)
         if pv > PREF_FORBIDDEN:
             br[Crit.TEACHER_PREF] += cost.get(pv, 0)
             if pv == -1:

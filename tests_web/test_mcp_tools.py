@@ -52,7 +52,11 @@ def test_teacher_move_scenario(tools, synthetic, approved):
 
     assert "Записано" in T["set_teacher_wish"](sem.pk, teacher.pk, a.day, a.pair, -2)
     assert T["set_teacher_wish"](sem.pk, teacher.pk, 4, 6, 2).endswith("(очень удобно).")
+    T["set_teacher_wish"](sem.pk, teacher.pk, 4, 6, 0, week="even")
+    assert "Чётная" in T["teacher_wishes"](sem.pk, teacher.pk)
+    T["set_teacher_wish"](sem.pk, teacher.pk, 4, 6, 0, week="even", reset=True)
     wishes = T["teacher_wishes"](sem.pk, teacher.pk)
+    assert "Чётная" not in wishes
     assert f"{'ПнВтСрЧтПтСб'[(a.day - 1) * 2 : a.day * 2]} {a.pair}-я пара: -2 (нельзя)" in wishes
     assert m.TeacherAvailability.objects.get(semester=sem, teacher=teacher).prefs[f"{a.day}-{a.pair}"] == -2
 

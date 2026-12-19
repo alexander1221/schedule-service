@@ -61,7 +61,12 @@ class PrefGridMixin:
                     required=False,
                     label=old.label,
                     help_text=old.help_text,
-                    widget=PrefGridWidget(days, pairs, teacher=form._meta.model is m.TeacherAvailability),
+                    widget=PrefGridWidget(
+                        days,
+                        pairs,
+                        teacher=form._meta.model is m.TeacherAvailability,
+                        overrides=name in ("odd_prefs", "even_prefs"),
+                    ),
                     initial=dict,
                 )
         return form
@@ -772,6 +777,8 @@ class TeacherAvailabilityAdmin(PrefGridMixin, admin.ModelAdmin):
     form = AvailabilityForm
     fieldsets = (
         (None, {"fields": ("teacher", "semester", "prefs")}),
+        ("Нечётная неделя", {"classes": ("collapse",), "fields": ("odd_prefs",)}),
+        ("Чётная неделя", {"classes": ("collapse",), "fields": ("even_prefs",)}),
         (
             "Дни приезда в неделю",
             {
@@ -788,7 +795,7 @@ class TeacherAvailabilityAdmin(PrefGridMixin, admin.ModelAdmin):
         (None, {"fields": ("submitted_at",)}),
     )
     inlines = [TeacherFreePeriodInline]
-    pref_fields = ("prefs",)
+    pref_fields = ("prefs", "odd_prefs", "even_prefs")
     list_display = ["teacher", "semester", "minimum_mode", "onsite_minimum", "submitted_at", "forbidden", "filled"]
     list_filter = ["semester", "consecutive_mode", "minimum_mode", ("submitted_at", admin.EmptyFieldListFilter)]
     search_fields = ["teacher__name", "teacher__email"]
@@ -798,13 +805,13 @@ class TeacherAvailabilityAdmin(PrefGridMixin, admin.ModelAdmin):
     def semester_of(self, obj: m.TeacherAvailability) -> m.Semester | None:
         return obj.semester
 
-    @admin.display(description="«не могу»")
+    @admin.display(description="«не могу» в общей сетке")
     def forbidden(self, obj: m.TeacherAvailability) -> int:
         return sum(1 for v in (obj.prefs or {}).values() if v == -2)
 
-    @admin.display(description="отмечено слотов")
+    @admin.display(description="отметок с исключениями")
     def filled(self, obj: m.TeacherAvailability) -> int:
-        return len(obj.prefs or {})
+        return len(obj.prefs) + len(obj.odd_prefs) + len(obj.even_prefs)
 
 
 @admin.register(m.Department)

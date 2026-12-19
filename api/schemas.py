@@ -59,6 +59,8 @@ class TeacherOut(Schema):
 class PrefsOut(Schema):
     teacher: Ref
     semester_id: int
+    odd_prefs: dict[str, int]
+    even_prefs: dict[str, int]
     prefs: dict[str, int] = Field(description="«день-пара» → −3 (только онлайн) или −2…+2; нет ключа — «всё равно» (0)")
     days: list[int]
     pairs: list[int]
@@ -66,10 +68,11 @@ class PrefsOut(Schema):
 
 
 class PrefsPatch(Schema):
+    week: WeekIn = "both"
     set: dict[str, int] = Field(
         default_factory=dict, description="«день-пара» → −3 (только онлайн) или −2…+2 (−2 — нельзя)"
     )
-    reset: list[str] = Field(default_factory=list, description="слоты, вернуть в «всё равно»")
+    reset: list[str] = Field(default_factory=list, description="сброс к общей сетке, для общей сетки — к 0")
 
 
 class PinOut(Schema):

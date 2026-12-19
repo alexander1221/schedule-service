@@ -11,6 +11,7 @@ import type {
   GridEntry,
   Me,
   Move,
+  Prefs,
   Run,
   Semester,
   Variant,
@@ -53,7 +54,9 @@ export default function App({ pollMs = 3000 }: { pollMs?: number }) {
   const [wishes, setWishes] = useState(false);
   const prefVersion = useRef(0);
   const [savingPrefs, setSavingPrefs] = useState(false);
-  const [prefs, setPrefs] = useState<Record<string, number> | null>(null);
+  const [prefs, setPrefs] = useState<Prefs | null>(null);
+  const [byParity, setByParity] = useState(false);
+  const prefWeek = byParity && grid ? grid.week : "both";
   const [notice, setNotice] = useState("");
 
   const [run, setRun] = useState<Run | null>(null);
@@ -142,20 +145,20 @@ export default function App({ pollMs = 3000 }: { pollMs?: number }) {
     let current = true;
     api
       .prefs(semId, Number(key))
-      .then((p) => { if (current) setPrefs(p.prefs); })
+      .then((p) => { if (current) setPrefs(p); })
       .catch((error) => { if (current) fail(error); });
     return () => { current = false; };
   }, [showWishes, semId, key, fail]);
 
-  const setPref = async (slots: string[], value: number) => {
+  const setPref = async (slots: string[], value: number | null) => {
     if (!semId || savingPrefs) return;
     const version = prefVersion.current;
     setSavingPrefs(true);
     try {
-      const changes = Object.fromEntries(slots.map((slot) => [slot, value]));
-      const result = await api.setPrefs(semId, Number(key), changes);
+      const changes = value === null ? { reset: slots } : { set: Object.fromEntries(slots.map((s) => [s, value])) };
+      const result = await api.setPrefs(semId, Number(key), prefWeek === "both" ? changes : { ...changes, week: prefWeek });
       if (version !== prefVersion.current) return;
-      setPrefs(result.prefs);
+      setPrefs(result);
       setNotice("Пожелание сохранено — оно учтётся при следующем расчёте.");
     } catch (error) {
       if (version === prefVersion.current) fail(error);
@@ -359,6 +362,12 @@ export default function App({ pollMs = 3000 }: { pollMs?: number }) {
                   Пожелания
                 </button>
               )}
+              {showWishes && grid && (
+                <label>
+                  <input type="checkbox" checked={byParity} onChange={(e) => setByParity(e.target.checked)} />
+                  Только {grid.week === "odd" ? "нечётная" : "чётная"} неделя
+                </label>
+              )}
               <label>
                 Учебная неделя
                 <input
@@ -387,7 +396,8 @@ export default function App({ pollMs = 3000 }: { pollMs?: number }) {
                 readOnly={busy || showWishes || !!weekNumber}
                 bad={bad}
                 badItems={badItems}
-                prefs={showWishes ? prefs : null}
+                prefs={showWishes && prefs ? prefs.prefs : null}
+                overrides={prefWeek === "both" ? undefined : (prefWeek === "odd" ? prefs?.odd_prefs : prefs?.even_prefs) ?? {}}
                 onPref={can("change_teacheravailability") ? setPref : undefined}
                 savingPrefs={savingPrefs}
                 onMove={onMove}

@@ -116,6 +116,9 @@ def test_me_page_save_prefs_and_deadline(client, mailoutbox, teacher, synthetic)
     r = client.post(reverse("me") + f"?semester={sem.pk}", {"prefs__1-1": "-2", "prefs__2-3": "1", "prefs__1-2": "0"})
     assert r.status_code == 302
     av = m.TeacherAvailability.objects.get(teacher=teacher, semester=sem)
+    client.post(reverse("me") + f"?semester={sem.pk}", {"odd_prefs__1-1": "0", "even_prefs__1-1": "-3"})
+    av.refresh_from_db()
+    assert av.odd_prefs == {"1-1": 0} and av.even_prefs == {"1-1": -3}
     assert av.prefs.get("1-1") == -2 and av.prefs.get("2-3") == 1 and "1-2" not in av.prefs
     assert av.submitted_at is not None
     # срок прошёл — изменения не принимаются, форма только для просмотра

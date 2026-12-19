@@ -28,6 +28,11 @@
   <form method="post">{% csrf_token %}
     <div class="scroll">{{ grid_html }}</div>
     <div class="chips">{% for label, color, n in counts %}{% if n %}<span style="background:{{ color }}">{{ label }}: {{ n }}</span>{% endif %}{% endfor %}</div>
+    <p>Выше общая сетка. В исключениях «Общая» повторяет её значение, а 0 означает «всё равно».</p>
+    <details><summary>Нечётная неделя ({{ av.odd_prefs|length }} исключений)</summary>
+      <div class="scroll">{{ odd_grid }}</div></details>
+    <details><summary>Чётная неделя ({{ av.even_prefs|length }} исключений)</summary>
+      <div class="scroll">{{ even_grid }}</div></details>
     {% if editable %}<p><button type="submit">Сохранить</button></p>{% endif %}
   </form>
 </div>

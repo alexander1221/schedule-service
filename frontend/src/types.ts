@@ -98,6 +98,8 @@ export interface Prefs {
   semester_id: number;
   /** «день-пара» → −2…+2; нет ключа — «всё равно» */
   prefs: Record<string, number>;
+  odd_prefs: Record<string, number>;
+  even_prefs: Record<string, number>;
 }
 
 export interface CheckResult {
