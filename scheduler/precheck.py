@@ -214,7 +214,6 @@ def precheck(p: Problem) -> list[Finding]:
         load = load_t.get(t.id, 0)
         if not load:
             continue
-        limit, hard = p.teacher_limit(t.id)
         free_by_day: dict[int, int] = defaultdict(int)
         onsite_by_day: dict[int, int] = defaultdict(int)
         for s in slots:
@@ -223,22 +222,25 @@ def precheck(p: Problem) -> list[Finding]:
             if p.teacher_available(t.id, s.id, Format.ONLINE):
                 free_by_day[s.day] += 1
         avail = sum(free_by_day.values())
-        cap = sum(min(v, limit) if (hard and limit is not None) else v for v in free_by_day.values())
+        for day in free_by_day:
+            limit, hard = p.teacher_limit(t.id, day)
+            if hard and limit is not None:
+                free_by_day[day] = min(free_by_day[day], limit)
+                onsite_by_day[day] = min(onsite_by_day[day], limit)
+        cap = sum(free_by_day.values())
         if load > 2 * cap:
-            extra = f" с учётом лимита {limit} пар в день" if cap < avail else ""
+            extra = " с учётом дневных лимитов" if cap < avail else ""
             err(
                 "teacher_capacity",
                 f"У {t.name} {load} пар за двухнедельный цикл, а доступных слотов {2 * cap} (по {cap} в неделю{extra})",
             )
-        onsite_cap = sum(min(v, limit) if hard and limit is not None else v for v in onsite_by_day.values())
+        onsite_cap = sum(onsite_by_day.values())
         minimum, min_hard = p.teacher_minimum(t.id)
         if min_hard and minimum and minimum > 1 and onsite_load[t.id]:
             # Дистанционная пара с бронью аудитории тоже считается приездом.
             has_booking = any(it.teacher_in_room and t.id in it.teacher_ids for it in p.items)
             possible = free_by_day if has_booking else onsite_by_day
             best_day = max(possible.values(), default=0)
-            if hard and limit is not None:
-                best_day = min(best_day, limit)
             if best_day < minimum:
                 err(
                     "teacher_min_day",
