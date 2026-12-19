@@ -139,6 +139,9 @@ class VisitDeparture(Schema):
 
 
 class RunOut(Schema):
+    scenario_id: int | None
+    scenario_revision: int | None
+    solver_version: str
     variant_scores: dict[str, int | None]
     seed: int
     min_diff: int
@@ -311,3 +314,28 @@ class DiffOut(Schema):
     affected_teachers: list[str]
     affected_rooms: list[str]
     changes: list[ChangeOut]
+
+
+class ScenarioChange(Schema, extra="forbid"):
+    name: str | None = Field(None, max_length=100, pattern=r"\S")
+    options: RunIn = Field(default_factory=RunIn)
+
+
+class ScenarioCreate(ScenarioChange):
+    name: str = Field(max_length=100, pattern=r"\S")
+    parent_id: int | None = Field(None, ge=1)
+
+
+class ScenarioOut(Schema):
+    id: int
+    semester_id: int
+    name: str
+    parent_id: int | None
+    revision: int
+    options: RunIn
+    source_changed: bool
+
+
+class ScenarioHistory(ScenarioOut):
+    runs: list[RunOut]
+    changed_run_ids: list[int]

@@ -24,11 +24,14 @@ from django.db.models import F, Value
 from django.db.models.functions import Concat
 from django.utils import timezone
 
+from scheduler.criteria import WeightProfile
 from scheduler.domain import VisitAllowance
+from scheduler.serialization import from_dict, schedule_from_dict
 from scheduler.solver import Progress, SolveParams, SolveResult, Status
 
 from .. import models as m
 from .problem import ProblemBuildError, build_problem
+from .scenarios import solver_version
 from .variants import load_variant, profile_from_preset, run_and_save
 
 log = logging.getLogger(__name__)
@@ -70,11 +73,15 @@ def enqueue(
     name_prefix: str = "Вариант",
     user: Any = None,
     start_now: bool = False,
+    scenario: m.Scenario | None = None,
+    snapshot: dict[str, Any] | None = None,
     visit_allowance: dict[str, Any] | None = None,
 ) -> m.SolveRun:
     """Поставить расчёт в очередь. ``start_now`` — сразу «считается» (запуск из командной строки,
     который считает сам, без обработчика). Второй активный запуск семестра → :class:`RunConflict`."""
-    if visit_allowance is not None:
+    if scenario and (scenario.semester_id != sem.pk or not snapshot):
+        raise ValueError("Для сценария нужен снимок того же семестра")
+    if visit_allowance is not None and not snapshot:
         problem = build_problem(sem)
         problem.visit_allowance = VisitAllowance(**visit_allowance)
         if error := problem.allowance_error():
@@ -86,6 +93,11 @@ def enqueue(
         with transaction.atomic():
             return m.SolveRun.objects.create(
                 semester=sem,
+                scenario=scenario,
+                scenario_revision=scenario.revision if scenario else None,
+                input_snapshot=snapshot,
+                source_digest=snapshot["digest"] if snapshot else "",
+                solver_version=snapshot["version"] if snapshot else "",
                 visit_allowance=visit_allowance,
                 status=R.RUNNING if start_now else R.QUEUED,
                 started_at=now if start_now else None,
@@ -237,14 +249,24 @@ def execute(
     interrupted = False
     with _Reporter(run.pk, run.variants_requested, echo) as rep:
         try:
-            reference = load_variant(run.reference)[1] if run.reference else None
+            snapshot = run.input_snapshot
+            if snapshot:
+                actual_version = solver_version()
+                if actual_version != run.solver_version:
+                    run.solver_version = actual_version
+                    run.save(update_fields=["solver_version"])
+                reference = schedule_from_dict(snapshot["reference"]) if snapshot["reference"] else None
+                profile = from_dict(WeightProfile, snapshot["profile"])
+            else:
+                reference = load_variant(run.reference)[1] if run.reference else None
+                profile = profile_from_preset(run.preset)
             params = SolveParams(
                 time_limit_s=run.time_limit_s,
                 workers=run.workers,
                 seed=run.seed,
                 variants=run.variants_requested,
                 min_diff=run.min_diff,
-                profile=profile_from_preset(run.preset),
+                profile=profile,
                 reference=reference,
                 stop=rep.stop.is_set,
             )

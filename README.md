@@ -42,8 +42,21 @@ PostgreSQL, переменные окружения, команды `manage.py` 
 Windows — двойной щелчок по `windows_first_run.bat` или см. [README_WINDOWS.md](README_WINDOWS.md).
 
 Разработчику: `bash setup.sh --dev`, затем `pytest` (быстрые тесты ядра и веба, ~2 мин) и
-`pytest --slow` (плюс решатель на полной синтетике). Веб-тесты на PostgreSQL:
-`DB_ENGINE=postgres DB_HOST=... pytest tests_web`.
+`pytest --slow` (плюс решатель на полной синтетике). Для локальной проверки на PostgreSQL 16
+в Linux запустите `scripts/test-postgres.sh` от обычного пользователя. Скрипт ищет `initdb`
+и `pg_ctl` в `.venv/pg16/bin`. Для системной установки укажите путь явно.
+
+```bash
+PG_BINDIR=/usr/lib/postgresql/16/bin scripts/test-postgres.sh
+# Только сценарии и конкурентное утверждение
+PG_BINDIR=/usr/lib/postgresql/16/bin scripts/test-postgres.sh -k 'scenario or concurrent_approval'
+```
+
+Скрипт создаёт временный кластер с частным Unix-сокетом без TCP, проверяет обновление схемы
+от миграции 0007, запускает `tests_web` и останавливает и удаляет кластер при выходе.
+По умолчанию используется `.venv/bin/python`. Для другого окружения задайте `PYTHON`.
+Тесты с вызовом `solve_worker` требуют `@pytest.mark.django_db(transaction=True)`, чтобы
+обработчик мог управлять соединением вне внешней транзакции теста.
 
 ## Команды ядра (`schedule_cli.py`)
 

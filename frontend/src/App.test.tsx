@@ -35,6 +35,11 @@ const grid = {
 function mockApi(opts: { me401?: boolean; draft?: boolean; rebuildConflict?: boolean; rejectAllowance?: boolean } = {}) {
   const calls: Call[] = [];
   let runPolls = 0;
+  let scenario = {
+    id: 8, name: "Строгий", semester_id: 1, revision: 1, parent_id: null, source_changed: true,
+    options: { variants: 1, time_limit_s: 10, workers: null, seed: 7, min_diff: 10, name_prefix: "Осень",
+      preset_id: null, reference_variant_id: null, visit_allowance: null },
+  };
   const variants = [
     { id: 7, semester_id: 1, name: "Осень", status: opts.draft ? "draft" : "approved", total: 100, changes: null, room_changes: null },
   ];
@@ -48,6 +53,19 @@ function mockApi(opts: { me401?: boolean; draft?: boolean; rebuildConflict?: boo
     const body = init?.body ? JSON.parse(String(init.body)) : undefined;
     calls.push({ method, url, body });
     const p = url.replace("/api/v1", "");
+    if (p === "/semesters/1/scenarios") {
+      if (method === "GET") return json(200, [scenario]);
+      if (opts.rejectAllowance) return json(400, { detail: "Личный минимум преподавателя нельзя изменить" });
+      scenario = { ...scenario, ...body, id: 9 };
+      return json(201, scenario);
+    }
+    if (p === "/scenarios/8" || p === "/scenarios/9") {
+      if (method === "PATCH") scenario = { ...scenario, ...body, revision: 2 };
+      return json(200, { ...scenario, runs: [], changed_run_ids: [] });
+    }
+    if (p === "/scenarios/9/runs")
+      return json(201, { ...scenario.options, scenario_id: 9, scenario_revision: 2, id: 84, semester_id: 1,
+        status: "done", status_label: "готово", variant_ids: [], progress: {} });
     if (p === "/me")
       return opts.me401
         ? json(401, { detail: "Unauthorized" })
@@ -375,4 +393,36 @@ test("не отправляет недопустимую неделю и пок�
   await screen.findByText(/Личный минимум преподавателя нельзя изменить/);
   expect(calls.filter(c => c.method === "POST")).toHaveLength(1);
   expect(screen.queryByText(/Расчёт №/)).toBeNull();
+  fireEvent.change(screen.getByLabelText("Название сценария"), { target: { value: "Проверка" } });
+  fireEvent.click(screen.getByText("Сохранить сценарий"));
+  await waitFor(() => expect(calls.some(c => c.url.endsWith("/scenarios"))).toBe(true));
+  await screen.findByText(/Личный минимум преподавателя нельзя изменить/);
+  expect(screen.queryByText("Запустить сохранённый сценарий")).toBeNull();
+});
+
+test("сценарий открывается по номеру, копируется с уступкой и запускается после изменения", async () => {
+  const calls = mockApi();
+  render(<App />);
+  await lesson();
+  fireEvent.click(screen.getByText("Расширенные настройки расчёта"));
+  fireEvent.click(screen.getByText("Сценарии семестра"));
+  fireEvent.change(await screen.findByLabelText(/Открыть сценарий/), { target: { value: "8" } });
+  await screen.findByText(/Данные семестра изменились/);
+  fireEvent.change(screen.getByLabelText("Название сценария"), { target: { value: "Опыт" } });
+  fireEvent.click(screen.getByLabelText(/Разрешить одну пару/));
+  await screen.findByText("Иванова · №15");
+  fireEvent.change(screen.getByLabelText(/Кому/), { target: { value: "15" } });
+  fireEvent.change(screen.getByLabelText("С недели"), { target: { value: "9" } });
+  fireEvent.click(screen.getByText("Сохранить копию"));
+  await screen.findByText("Копия сценария №8");
+  expect(calls.find(c => c.method === "POST")?.body).toMatchObject({
+    name: "Опыт", parent_id: 8, options: { seed: 7, visit_allowance: { teacher_id: "15", from_week: 9 } },
+  });
+  fireEvent.change(screen.getByLabelText(/Начальное число/), { target: { value: "17" } });
+  fireEvent.click(screen.getByText("Сохранить изменения"));
+  await screen.findByText("Опыт · №9 · редакция 2");
+  expect(calls.find(c => c.method === "PATCH")?.body).toMatchObject({ options: { seed: 17 } });
+  fireEvent.click(screen.getByText("Запустить сохранённый сценарий"));
+  await screen.findByText(/Расчёт №84/, { selector: "[aria-live=polite]" });
+  expect(calls.some(c => c.method === "POST" && c.url.endsWith("/scenarios/9/runs"))).toBe(true);
 });

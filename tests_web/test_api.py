@@ -615,3 +615,146 @@ def test_run_rejects_protected_rules_before_enqueue(api, synthetic):
         invalid = {"teacher_id": "1", "from_week": 13, name: False}
         assert jpost(api, url, {"visit_allowance": invalid}).status_code == 422
     assert not sem.runs.exists()
+
+
+# solve_worker закрывает устаревшие соединения, поэтому запускаем его вне обёртки atomic теста.
+@pytest.mark.django_db(transaction=True)
+def test_scenario_snapshot(api):
+    from tests.helpers import add_item, tiny
+    from timetable.services.problem import import_problem
+    from timetable.services.variants import load_variant
+
+    p = tiny()
+    p.policy.teacher_min_per_day_hard = True
+    add_item(p, "short", teaching_weeks=8)
+    add_item(p, "long")
+    sem, ids = import_problem(p, "Семестр")
+    path = f"{API}/semesters/{sem.pk}/scenarios"
+    rule = {"teacher_id": str(ids.teachers["t1"]), "from_week": 9}
+    preset = m.WeightPreset.objects.create(name="До правки", weights={"teacher_min_day": 42})
+    original = jpost(
+        api, path, {"name": "Строгий", "options": {"variants": 1, "time_limit_s": 10, "preset_id": preset.pk}}
+    ).json()
+    copy = jpost(api, path, {"parent_id": original["id"], "name": "Копия", "options": {"visit_allowance": rule}}).json()
+    assert copy["options"]["variants"] == 1
+    url = f"{API}/scenarios/{copy['id']}"
+    run = jpost(api, url + "/runs").json()
+    assert run["scenario_revision"] == 1
+    queued = sem.runs.get(pk=run["id"])
+    assert queued.input_snapshot["profile"]["weights"]["teacher_min_day"] == 42
+    assert queued.visit_allowance == {**rule, "minimum": 1}
+    preset.name = "После правки"
+    preset.weights = {}
+    preset.save()
+    assert jpost(api, url + "/runs").status_code == 409
+    assert api.patch(url, {"options": {"visit_allowance": None}}, content_type="application/json").status_code == 200
+    sem.teacher_min_per_day_hard = False
+    sem.save()
+    call_command("solve_worker", "--once")
+    history = api.get(url).json()
+    assert history["source_changed"] and history["changed_run_ids"] == [run["id"]]
+    assert history["revision"] == 2 and history["options"]["visit_allowance"] is None
+    (old,) = history["runs"]
+    assert old["status"] == "done", old["message"]
+    assert old["solver_version"] and old["visit_allowance"]["from_week"] == 9
+    variant = sem.variants.get(pk=old["variant_ids"][0])
+    assert variant.params["profile"] == "До правки"
+    problem, _ = load_variant(variant)
+    assert problem.policy.teacher_min_per_day_hard
+    assert api.get(f"{API}/scenarios/{original['id']}").json()["runs"] == []
+    assert jpost(api, url + "/runs").json()["scenario_revision"] == 2
+    assert api.get(url).json()["changed_run_ids"] == [run["id"]]
+
+
+@pytest.mark.django_db(transaction=True)
+def test_scenario_interfaces(api, dispatcher, local_transport, monkeypatch, capsys):
+    import json
+
+    from mcp_server.client import ApiClient, ApiError
+    from mcp_server.service_cli import main
+    from mcp_server.tools import make_tools
+    from tests.helpers import add_item, tiny
+    from timetable.services.problem import import_problem
+
+    p = tiny()
+    p.policy.teacher_min_per_day_hard = True
+    add_item(p, "short", teaching_weeks=8)
+    add_item(p, "long")
+    sem, ids = import_problem(p, "Осень")
+    teacher = str(ids.teachers["t1"])
+    _, token = ApiToken.issue(dispatcher, "Сценарии")
+    monkeypatch.setenv("RASPISANIE_TOKEN", token)
+    flags = ["--server", local_transport, "--json"]
+    tools = {t.name: t.fn for t in make_tools(ApiClient(local_transport, token))}
+    session = Client()
+    session.force_login(dispatcher)
+    path = f"{API}/semesters/{sem.pk}/scenarios"
+    strict = jpost(session, path, {"name": "Строгий", "options": {"variants": 1, "time_limit_s": 10}}).json()
+    capsys.readouterr()
+    args = [
+        *flags,
+        "scenario-create",
+        str(sem.pk),
+        "--name",
+        "Опыт",
+        "--parent",
+        str(strict["id"]),
+        "--teacher",
+        teacher,
+        "--from-week",
+    ]
+    assert main([*args, "2"]) == 1
+    assert main([*args, "9"]) == 0
+    copy = json.loads(capsys.readouterr().out)
+    sid = copy["id"]
+    assert copy["parent_id"] == strict["id"]
+    assert copy["options"]["variants"] == 1
+    assert "Опыт" in tools["scenarios"](sem.pk)
+    with pytest.raises(ApiError):
+        tools["edit_scenario"](sid, options={"visit_allowance": {"teacher_id": teacher, "from_week": 2}})
+    assert "редакция 2" in tools["edit_scenario"](sid, options={"seed": 17})
+    assert "Расчёт" in tools["run_scenario"](sid)
+    call_command("solve_worker", "--once")
+    capsys.readouterr()
+    assert main([*flags, "scenario-show", str(sid)]) == 0
+    result = json.loads(capsys.readouterr().out)
+    url = f"{API}/scenarios/{sid}"
+    assert result == session.get(url).json() == api.get(url).json()
+    (run,) = result["runs"]
+    assert run["seed"] == 17 and run["status"] == "done"
+    assert "Неделя 9" in tools["scenario_history"](sid)
+    assert main([*flags, "scenario-edit", str(sid), "--strict"]) == 0
+    assert api.get(url).json()["options"]["visit_allowance"] is None
+    limited = User.objects.create_user("viewer37@example.com", "pass", is_staff=True)
+    _, raw = ApiToken.issue(limited, "limited")
+    viewer = Client(HTTP_AUTHORIZATION=f"Bearer {raw}")
+    assert viewer.get(url).status_code == 403
+    assert jpost(viewer, url + "/runs").status_code == 403
+    assert jpost(api, path, {"name": " ", "options": {}}).status_code == 422
+    assert sem.scenarios.count() == 2
+    assert main([*flags, "scenario-run", str(sid)]) == 0
+    call_command("solve_worker", "--once")
+    failed, previous = api.get(url).json()["runs"]
+    assert failed["solver_status"] == "precheck_failed"
+    assert previous == run
+    assert "не построено" in tools["scenario_history"](sid)
+
+
+def test_scenario_reference_and_isolation(api, variant):
+    sem = variant.semester
+    path = f"{API}/semesters/{sem.pk}/scenarios"
+    other = create_semester("Другой", dt.date(2027, 2, 1))
+    other_path = f"{API}/semesters/{other.pk}/scenarios"
+    body = {"name": "Эталон", "options": {"reference_variant_id": variant.pk}}
+    obj = jpost(api, path, body).json()
+    assert jpost(api, other_path, {"name": "Чужой", "parent_id": obj["id"]}).status_code == 404
+    assert jpost(api, other_path, body).status_code == 400
+    assert not other.scenarios.exists()
+    assert jpost(api, path, {"name": "Запрет", "options": {"pins": False}}).status_code == 422
+    url = f"{API}/scenarios/{obj['id']}"
+    assert not api.get(url).json()["source_changed"]
+    assert jpost(api, url + "/runs").status_code == 201
+    run = sem.runs.get(scenario_id=obj["id"])
+    assert run.input_snapshot["reference"]["schedule"]["assignments"]
+    assert run.reference_id == variant.pk
+    assert api.get(f"{API}/variants/{variant.pk}").status_code == 200

@@ -25,6 +25,7 @@ from scheduler.domain import PREF_ONLINE_ONLY, Assignment, Schedule, Week
 from scheduler.precheck import precheck
 from scheduler.validator import Report, validate
 from timetable import models as m
+from timetable.services import scenarios
 from timetable.services import views as sv
 from timetable.services.problem import ProblemBuildError, build_problem
 from timetable.services.rebuild import LessonMove, RebuildError, rebuild_variant
@@ -292,9 +293,17 @@ def pin_delete(request: HttpRequest, pin_id: int):  # type: ignore[no-untyped-de
 # ====================================================================== запуски расчёта
 
 
+def _run_variants() -> Prefetch:
+    # Не загружаем тяжёлые снимки при опросе очереди и чтении истории.
+    return Prefetch("variants", queryset=m.ScheduleVariant.objects.only("pk", "run_id", "total", "params"))
+
+
 def _run_out(r: m.SolveRun, log: bool = False) -> s.RunOut:
     variants = list(r.variants.all())
     return s.RunOut(
+        scenario_id=r.scenario_id,
+        scenario_revision=r.scenario_revision,
+        solver_version=r.solver_version,
         variant_scores={str(v.pk): v.total for v in variants},
         seed=r.seed,
         min_diff=r.min_diff,
@@ -327,7 +336,7 @@ def _run_out(r: m.SolveRun, log: bool = False) -> s.RunOut:
 def runs_list(request: HttpRequest, sem_id: int, limit: int = Query(20, ge=1, le=200)) -> list[s.RunOut]:
     require(request, "timetable.view_solverun")
     sem = get_object_or_404(m.Semester, pk=sem_id)
-    return [_run_out(r) for r in sem.runs.prefetch_related("variants")[:limit]]
+    return [_run_out(r) for r in sem.runs.defer("input_snapshot").prefetch_related(_run_variants())[:limit]]
 
 
 @api.post(
@@ -367,7 +376,10 @@ def run_create(request: HttpRequest, sem_id: int, body: s.RunIn):  # type: ignor
 @api.get("/runs/{run_id}", response=s.RunOut, summary="Ход и итог расчёта")
 def run_detail(request: HttpRequest, run_id: int, log: bool = False) -> s.RunOut:
     require(request, "timetable.view_solverun")
-    return _run_out(get_object_or_404(m.SolveRun.objects.prefetch_related("variants"), pk=run_id), log=log)
+    return _run_out(
+        get_object_or_404(m.SolveRun.objects.defer("input_snapshot").prefetch_related(_run_variants()), pk=run_id),
+        log=log,
+    )
 
 
 @api.post("/runs/{run_id}/cancel", response=s.RunOut, summary="Остановить (найденное сохранится) / снять с очереди")
@@ -645,3 +657,103 @@ def variant_diff(request: HttpRequest, variant_id: int, against: int | None = No
             for c in d.changes
         ],
     )
+
+
+def _scenario_out(obj: m.Scenario, digest: str | None) -> s.ScenarioOut:
+    return s.ScenarioOut(
+        id=obj.pk,
+        semester_id=obj.semester_id,
+        name=obj.name,
+        parent_id=obj.parent_id,
+        revision=obj.revision,
+        options=s.RunIn.model_validate(obj.options),
+        source_changed=obj.source_digest != digest,
+    )
+
+
+@api.get("/semesters/{sem_id}/scenarios", response=list[s.ScenarioOut])
+def scenario_list(request: HttpRequest, sem_id: int) -> list[s.ScenarioOut]:
+    require(request, "timetable.view_solverun")
+    sem = get_object_or_404(m.Semester, pk=sem_id)
+    digest = scenarios.current_digest(sem)
+    return [_scenario_out(obj, digest) for obj in sem.scenarios.order_by("-pk")]
+
+
+@api.get("/scenarios/{scenario_id}", response=s.ScenarioHistory)
+def scenario_detail(request: HttpRequest, scenario_id: int) -> s.ScenarioHistory:
+    require(request, "timetable.view_solverun")
+    obj = get_object_or_404(m.Scenario, pk=scenario_id)
+    digest = scenarios.current_digest(obj.semester)
+    runs = list(obj.runs.defer("input_snapshot").prefetch_related(_run_variants()).order_by("-pk"))
+    return s.ScenarioHistory(
+        **_scenario_out(obj, digest).model_dump(),
+        runs=[_run_out(r) for r in runs],
+        changed_run_ids=[r.pk for r in runs if r.source_digest != digest],
+    )
+
+
+def _merge_options(base: dict[str, Any], changes: s.RunIn) -> dict[str, Any]:
+    # Заменяем переданные поля целиком, включая значения по умолчанию внутри visit_allowance.
+    return {**base, **changes.model_dump(include=changes.model_fields_set)}
+
+
+def _prepare(
+    sem: m.Semester, options: dict[str, Any]
+) -> tuple[dict[str, Any], m.WeightPreset | None, m.ScheduleVariant | None]:
+    try:
+        return scenarios.prepare(sem, options)
+    except ValueError as exc:
+        raise HttpError(400, str(exc)) from exc
+
+
+@api.post("/semesters/{sem_id}/scenarios", response={201: s.ScenarioOut})
+@transaction.atomic
+def scenario_create(request: HttpRequest, sem_id: int, body: s.ScenarioCreate):  # type: ignore[no-untyped-def]
+    require(request, "timetable.add_solverun", "timetable.view_solverun")
+    sem = get_object_or_404(m.Semester, pk=sem_id)
+    parent = get_object_or_404(sem.scenarios, pk=body.parent_id) if body.parent_id else None
+    options = _merge_options(parent.options if parent else s.RunIn().model_dump(), body.options)
+    snapshot, _, _ = _prepare(sem, options)
+    obj = sem.scenarios.create(parent=parent, name=body.name.strip(), options=options, source_digest=snapshot["digest"])
+    log_change(request, obj, "Создан сценарий", ADDITION)
+    return Status(201, _scenario_out(obj, snapshot["digest"]))
+
+
+@api.patch("/scenarios/{scenario_id}", response=s.ScenarioOut)
+@transaction.atomic
+def scenario_edit(request: HttpRequest, scenario_id: int, body: s.ScenarioChange) -> s.ScenarioOut:
+    require(request, "timetable.add_solverun", "timetable.view_solverun")
+    obj = get_object_or_404(m.Scenario.objects.select_for_update(), pk=scenario_id)
+    options = _merge_options(obj.options, body.options)
+    name = body.name.strip() if body.name else obj.name
+    if options == obj.options and name == obj.name:
+        return _scenario_out(obj, scenarios.current_digest(obj.semester))
+    obj.name = name
+    obj.options = options
+    snapshot, _, _ = _prepare(obj.semester, obj.options)
+    obj.revision += 1
+    obj.save()
+    log_change(request, obj, "Изменён сценарий")
+    return _scenario_out(obj, snapshot["digest"])
+
+
+@api.post("/scenarios/{scenario_id}/runs", response={201: s.RunOut, 409: s.Conflict})
+@transaction.atomic
+def scenario_start(request: HttpRequest, scenario_id: int):  # type: ignore[no-untyped-def]
+    require(request, "timetable.add_solverun", "timetable.view_solverun")
+    obj = get_object_or_404(m.Scenario.objects.select_for_update(), pk=scenario_id)
+    snapshot, preset, ref = _prepare(obj.semester, obj.options)
+    try:
+        run = enqueue(
+            obj.semester,
+            scenario=obj,
+            snapshot=snapshot,
+            preset=preset,
+            reference=ref,
+            user=request.user,
+            **{k: v for k, v in obj.options.items() if k not in ("preset_id", "reference_variant_id")},
+        )
+    except RunConflict as e:
+        return Status(409, s.Conflict(detail=str(e), active_run_id=e.active.pk if e.active else None))
+    log_change(request, run, "Запущен сценарий", ADDITION)
+    return Status(201, _run_out(run))

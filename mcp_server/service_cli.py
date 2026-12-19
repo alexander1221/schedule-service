@@ -6,8 +6,21 @@ import os
 import sys
 from urllib.parse import urlsplit
 
-from .calculations import describe, start_run
+from .calculations import describe, scenario_text, start_run
 from .client import ApiClient, ApiError
+
+
+def _options(args: argparse.Namespace) -> dict[str, int | str | None]:
+    return dict(
+        reference_variant_id=args.reference,
+        time_limit_s=args.seconds,
+        variants=args.variants,
+        workers=args.workers,
+        seed=args.seed,
+        min_diff=args.min_diff,
+        preset_id=args.preset_id,
+        name_prefix=args.name_prefix,
+    )
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -17,19 +30,35 @@ def main(argv: list[str] | None = None) -> int:
     commands = parser.add_subparsers(dest="action", required=True)
     start = commands.add_parser("start")
     start.add_argument("semester", type=int)
-    for flag in (
-        "teacher",
-        "from-week",
-        "reference",
-        "seconds",
-        "variants",
-        "workers",
-        "seed",
-        "min-diff",
-        "preset-id",
-    ):
-        start.add_argument("--" + flag, type=int)
-    start.add_argument("--name-prefix")
+    commands.add_parser("scenarios").add_argument("semester", type=int)
+    create = commands.add_parser("scenario-create")
+    create.add_argument("semester", type=int)
+    create.add_argument("--name", required=True)
+    create.add_argument("--parent", type=int)
+    edit = commands.add_parser("scenario-edit")
+    edit.add_argument("id", type=int)
+    edit.add_argument("--name")
+    for action in ("scenario-show", "scenario-run"):
+        commands.add_parser(action).add_argument("id", type=int)
+    for command in (start, create, edit):
+        for flag in (
+            "teacher",
+            "from-week",
+            "reference",
+            "seconds",
+            "variants",
+            "workers",
+            "seed",
+            "min-diff",
+            "preset-id",
+        ):
+            command.add_argument("--" + flag, type=int)
+        command.add_argument("--name-prefix")
+        if command is not start:
+            command.add_argument("--strict", action="store_true")
+            command.add_argument("--new", action="store_true", help="Сбросить эталон")
+            command.add_argument("--default-preset", action="store_true")
+            command.add_argument("--default-workers", action="store_true")
     commands.add_parser("status").add_argument("id", type=int)
     args = parser.parse_args(argv)
     try:
@@ -48,24 +77,47 @@ def main(argv: list[str] | None = None) -> int:
         if not token:
             raise ApiError("Задайте RASPISANIE_TOKEN")
         api = ApiClient(args.server, token)
-        run = (
-            start_run(
-                api,
-                args.semester,
-                args.teacher,
-                args.from_week,
-                reference_variant_id=args.reference,
-                time_limit_s=args.seconds,
-                variants=args.variants,
-                workers=args.workers,
-                seed=args.seed,
-                min_diff=args.min_diff,
-                preset_id=args.preset_id,
-                name_prefix=args.name_prefix,
+        if args.action == "scenarios":
+            items = api.get(f"/semesters/{args.semester}/scenarios")
+            print(
+                json.dumps(items, ensure_ascii=False)
+                if args.json
+                else "\n\n".join(map(scenario_text, items)) or "Нет сценариев"
             )
-            if args.action == "start"
-            else api.get(f"/runs/{args.id}")
-        )
+            return 0
+        if args.action in ("scenario-create", "scenario-edit", "scenario-show"):
+            if args.action == "scenario-show":
+                item = api.get(f"/scenarios/{args.id}")
+            else:
+                options = {k: v for k, v in _options(args).items() if v is not None}
+                for reset, key in (
+                    (args.new, "reference_variant_id"),
+                    (args.default_preset, "preset_id"),
+                    (args.default_workers, "workers"),
+                ):
+                    if reset:
+                        if key in options:
+                            raise ApiError(f"Нельзя одновременно задать и сбросить {key}")
+                        options[key] = None
+                if args.teacher is not None or args.from_week is not None:
+                    if args.strict or args.teacher is None or args.from_week is None:
+                        raise ApiError("Укажите преподавателя и неделю вместе или выберите --strict")
+                    options["visit_allowance"] = {"teacher_id": str(args.teacher), "from_week": args.from_week}
+                elif args.strict:
+                    options["visit_allowance"] = None
+                body = {"name": args.name, "options": options}
+                if args.action == "scenario-create":
+                    item = api.post(f"/semesters/{args.semester}/scenarios", {**body, "parent_id": args.parent})
+                else:
+                    item = api.patch(f"/scenarios/{args.id}", body)
+            print(json.dumps(item, ensure_ascii=False) if args.json else scenario_text(item))
+            return 0
+        if args.action == "scenario-run":
+            run = api.post(f"/scenarios/{args.id}/runs")
+        elif args.action == "start":
+            run = start_run(api, args.semester, args.teacher, args.from_week, **_options(args))
+        else:
+            run = api.get(f"/runs/{args.id}")
         print(json.dumps(run, ensure_ascii=False) if args.json else describe(run))
         return 3 if run["status"] in ("failed", "cancelled") else 0
     except (ApiError, ValueError, KeyError) as exc:

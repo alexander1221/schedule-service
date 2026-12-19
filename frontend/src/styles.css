@@ -131,3 +131,4 @@ button[aria-pressed="true"] { background: var(--accent); color: var(--accent-tex
 .calculation form { display: flex; flex-wrap: wrap; align-items: center; gap: 1rem; margin: 1rem 0; }
 .calculation input[type="number"] { width: 9rem; }
 .calculation select { max-width: 100%; }
+.scenario-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 1rem; margin-top: 1rem; }

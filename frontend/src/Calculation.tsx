@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { api } from "./api";
-import type { Run } from "./types";
+import type { Run, Scenario, ScenarioHistory } from "./types";
 
 type Props = {
   semester: number;
@@ -14,6 +14,31 @@ export function Calculation({ semester, selected, run, onRun, fail }: Props) {
   const [teachers, setTeachers] = useState<{ id: number; name: string }[]>([]);
   const [allow, setAllow] = useState(false);
   const [pending, setPending] = useState(false);
+  const [list, setList] = useState<Scenario[] | null>(null);
+  const [current, setCurrent] = useState<ScenarioHistory | null>(null);
+  const [dirty, setDirty] = useState(false);
+  const settings = current?.options;
+
+  async function manage(action: () => Promise<void>) {
+    setPending(true);
+    try {
+      await action();
+    } catch (error) {
+      fail(error);
+    } finally {
+      setPending(false);
+    }
+  }
+
+  async function openScenario(id: number) {
+    const item = id ? await api.scenario(id) : null;
+    if (item && item.semester_id !== semester) throw new Error("Сценарий другого семестра");
+    if (item?.options.visit_allowance) setTeachers(await api.teachers(semester));
+    setAllow(Boolean(item?.options.visit_allowance));
+    setCurrent(item);
+    setDirty(false);
+  }
+
   const rule = run?.visit_allowance;
 
   async function submit(request: Promise<Run>) {
@@ -32,47 +57,99 @@ export function Calculation({ semester, selected, run, onRun, fail }: Props) {
   return (
     <details className="panel calculation">
       <summary>Расширенные настройки расчёта</summary>
-      <form onSubmit={(event) => {
+      <div className="scenario-actions">
+        <button disabled={pending} onClick={() => void manage(async () => setList(await api.scenarios(semester)))}>
+          Сценарии семестра
+        </button>
+        {list && <label>Открыть сценарий <select disabled={pending} value={current?.id ?? ""}
+          onChange={e => void manage(() => openScenario(Number(e.target.value)))}>
+          <option value="">Новые настройки</option>
+          {list.map(item => <option key={item.id} value={item.id}>№{item.id} · {item.name}</option>)}
+        </select></label>}
+        {list?.length === 0 && <span>Сохранённых сценариев пока нет</span>}
+      </div>
+      {current && <section>
+        <h3>{current.name} · №{current.id} · редакция {current.revision}</h3>
+        {current.parent_id && <p>Копия сценария №{current.parent_id}</p>}
+        {current.source_changed && <p role="status">Данные семестра изменились после создания сценария. Следующий запуск использует текущие данные.</p>}
+        <button disabled={pending || dirty} onClick={() => void manage(async () => {
+          onRun(await api.startScenario(current.id));
+          await openScenario(current.id);
+        })}>Запустить сохранённый сценарий</button>
+        {dirty && <span> Сохраните изменения или создайте копию перед запуском.</span>}
+        <details>
+          <summary>История запусков ({current.runs.length})</summary>
+          <button disabled={pending || dirty} onClick={() => void manage(() => openScenario(current.id))}>Обновить историю</button>
+          {current.runs.map(r => <p key={r.id}>
+            <button disabled={pending} onClick={() => void submit(api.run(r.id))}>Расчёт №{r.id}</button>
+            {" "}· {r.status_label} · редакция {r.scenario_revision} · {new Date(r.created_at!).toLocaleString("ru-RU")} · {r.solver_version}
+            {current.changed_run_ids.includes(r.id) && " · данные семестра изменились"}
+            {r.variant_ids.length > 0 && " · варианты " + r.variant_ids.join(", ")}
+          </p>)}
+        </details>
+      </section>}
+      <form key={current ? current.id + "-" + current.revision : "new"} onChange={() => setDirty(true)} onSubmit={(event) => {
         event.preventDefault();
         const data = new FormData(event.currentTarget);
         const options = Object.fromEntries(
           ["preset_id", "workers", "seed", "min_diff"].filter(key => data.get(key)).map(key => [key, Number(data.get(key))])
         );
-        void submit(api.calculate(semester, {
+        const action = (event.nativeEvent as SubmitEvent).submitter?.getAttribute("value");
+        const values = {
           ...options,
           ...(data.get("name_prefix") && { name_prefix: data.get("name_prefix") }),
-          reference_variant_id: selected && data.has("reference") ? selected : null,
+          reference_variant_id: current ? Number(data.get("ref")) || null : selected && data.has("reference") ? selected : null,
           ...(data.get("seconds") && { time_limit_s: Number(data.get("seconds")) }),
           ...(data.get("count") && { variants: Number(data.get("count")) }),
           ...(allow && { visit_allowance: {
             teacher_id: data.get("teacher"), from_week: Number(data.get("week")), minimum: 1,
           } }),
-        }));
+        };
+        if (action === "save" || action === "copy") {
+          const name = String(data.get("scenarioName")).trim();
+          if (!name) return fail(new Error("Введите название сценария"));
+          void manage(async () => {
+            const body = { name, options: {
+              ...(current && { visit_allowance: null, workers: null, preset_id: null }), ...values,
+            }};
+            const saved = current && action === "save"
+              ? await api.editScenario(current.id, body)
+              : await api.createScenario(semester, { ...body, parent_id: current?.id ?? null });
+            setList(await api.scenarios(semester));
+            await openScenario(saved.id);
+          });
+        } else if (!current) {
+          void submit(api.calculate(semester, values));
+        }
       }}>
-        <label><input key={selected} type="checkbox" name="reference" disabled={!selected} /> Пересобрать от выбранного варианта {selected}</label>
-        <label>Секунд на вариант <input name="seconds" type="number" min={10} max={7200} placeholder="По умолчанию" /></label>
-        <label>Число вариантов <input name="count" type="number" min={1} max={10} placeholder="По умолчанию" /></label>
+        {current ? <label>Номер эталона (пусто для нового расчёта) <input type="number" min={1} name="ref" defaultValue={settings?.reference_variant_id ?? ""} /></label>
+          : <label><input key={selected} type="checkbox" name="reference" disabled={!selected} /> Пересобрать от выбранного варианта {selected}</label>}
+        <label>Секунд на вариант <input name="seconds" defaultValue={settings?.time_limit_s ?? ""} required={!!current} type="number" min={10} max={7200} placeholder="По умолчанию" /></label>
+        <label>Число вариантов <input name="count" defaultValue={settings?.variants ?? ""} required={!!current} type="number" min={1} max={10} placeholder="По умолчанию" /></label>
         <details>
           <summary>Профиль и параметры поиска</summary>
-          <label>Номер профиля <input type="number" name="preset_id" min={1} /></label>
-          <label>Ядер <input type="number" name="workers" min={1} /></label>
-          <label>Начальное число (seed) <input type="number" name="seed" /></label>
-          <label>Минимум отличий <input type="number" name="min_diff" min={0} /></label>
-          <label>Название <input name="name_prefix" maxLength={80} /></label>
+          <label>Номер профиля <input type="number" name="preset_id" defaultValue={settings?.preset_id ?? ""} min={1} /></label>
+          <label>Ядер <input type="number" name="workers" defaultValue={settings?.workers ?? ""} min={1} /></label>
+          <label>Начальное число (seed) <input type="number" name="seed" defaultValue={settings?.seed ?? ""} required={!!current} /></label>
+          <label>Минимум отличий <input type="number" name="min_diff" defaultValue={settings?.min_diff ?? ""} required={!!current} min={0} /></label>
+          <label>Название <input name="name_prefix" defaultValue={settings?.name_prefix ?? ""} required={!!current} maxLength={80} /></label>
         </details>
         <label><input type="checkbox" checked={allow} onChange={(e) => {
           setAllow(e.target.checked);
           if (e.target.checked) api.teachers(semester).then(setTeachers).catch(fail);
         }} /> Разрешить одну пару на площадке вместо двух</label>
         {allow && <>
-          <label>Кому <select aria-label="Кому" name="teacher" required defaultValue="">
+          <label>Кому <select aria-label="Кому" name="teacher" required defaultValue={settings?.visit_allowance?.teacher_id ?? ""}>
             <option value="">Выберите преподавателя</option>
             {teachers.map(t => <option key={t.id} value={t.id}>{t.name} · №{t.id}</option>)}
           </select></label>
-          <label>С недели <input name="week" type="number" min={3} defaultValue={13} required /></label>
+          <label>С недели <input name="week" type="number" min={3} defaultValue={settings?.visit_allowance?.from_week ?? 13} required /></label>
           <small>Только для общего обязательного минимума. Личные правила и запреты сохраняются.</small>
         </>}
-        <button disabled={pending}>{allow ? "Запустить с уступкой" : "Запустить строгий расчёт"}</button>
+        {!current && <button disabled={pending}>{allow ? "Запустить с уступкой" : "Запустить строгий расчёт"}</button>}
+        <label>Название сценария <input name="scenarioName" maxLength={100} defaultValue={current?.name} /></label>
+        <button value="save" disabled={pending}>{current ? "Сохранить изменения" : "Сохранить сценарий"}</button>
+        {current && <button value="copy" disabled={pending}>Сохранить копию</button>}
       </form>
       <form onSubmit={(event) => {
         event.preventDefault();
@@ -82,6 +159,7 @@ export function Calculation({ semester, selected, run, onRun, fail }: Props) {
         <button disabled={pending}>Открыть расчёт</button>
       </form>
       {run && <div aria-live="polite">
+        {run.scenario_id && <p>Сценарий №{run.scenario_id} · редакция {run.scenario_revision} · {run.solver_version}</p>}
         Расчёт №{run.id} · {run.status_label} · {run.variants_requested} × {run.time_limit_s} с
         <p>{run.reference_variant_id ? "От варианта №" + run.reference_variant_id : "Новый расчёт"} · {rule
           ? `Преподаватель №${rule.teacher_id}, с недели ${rule.from_week} разрешена 1 пара вместо 2`

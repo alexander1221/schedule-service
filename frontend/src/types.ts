@@ -112,6 +112,10 @@ export interface CheckResult {
 }
 
 export interface Run {
+  scenario_id?: number | null;
+  scenario_revision?: number | null;
+  solver_version?: string;
+  created_at?: string;
   variant_scores: Record<string, number | null>;
   preset_id: number | null;
   seed: number;
@@ -160,4 +164,22 @@ export interface Diff {
   affected_teachers: string[];
   affected_rooms: string[];
   changes: Change[];
+}
+
+export interface Scenario {
+  id: number;
+  name: string;
+  semester_id: number;
+  parent_id: number | null;
+  revision: number;
+  source_changed: boolean;
+  options: Pick<Run, "time_limit_s" | "visit_allowance" | "preset_id" | "reference_variant_id" | "name_prefix" | "seed" | "min_diff"> & {
+    workers: number | null;
+    variants: number;
+  };
+}
+
+export interface ScenarioHistory extends Scenario {
+  runs: Run[];
+  changed_run_ids: number[];
 }
