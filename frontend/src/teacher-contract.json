@@ -1,0 +1,10 @@
+{
+  "rule": "teacher_min_day",
+  "teacher_id": "15",
+  "department": "Кино",
+  "from_week": 13,
+  "to_week": null,
+  "day": 1,
+  "parity": "both",
+  "deviation": 1
+}

@@ -789,7 +789,11 @@ class TeacherAvailabilityAdmin(PrefGridMixin, admin.ModelAdmin):
         (
             "Нагрузка в течение дня",
             {
-                "fields": (("consecutive_mode", "max_consecutive"), ("minimum_mode", "onsite_minimum")),
+                "fields": (
+                    ("consecutive_mode", "max_consecutive"),
+                    ("minimum_mode", "onsite_minimum"),
+                    "forbid_allowances",
+                ),
             },
         ),
         (None, {"fields": ("submitted_at",)}),

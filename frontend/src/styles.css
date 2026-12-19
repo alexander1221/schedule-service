@@ -132,3 +132,8 @@ button[aria-pressed="true"] { background: var(--accent); color: var(--accent-tex
 .calculation input[type="number"] { width: 9rem; }
 .calculation select { max-width: 100%; }
 .scenario-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 1rem; margin-top: 1rem; }
+.teacher-limits { width: 100%; }
+.teacher-limits fieldset { display: flex; flex-wrap: wrap; align-items: end; gap: .85rem; border: 1px solid #cbd5e1; border-radius: .5rem; min-width: 0; }
+.teacher-limits legend { font-weight: 600; padding: 0 .4rem; }
+.teacher-limits label { display: grid; gap: .3rem; max-width: 100%; }
+.teacher-limits p { font-size: .9rem; }

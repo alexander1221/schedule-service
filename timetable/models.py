@@ -431,6 +431,7 @@ class TeacherAvailability(models.Model):
         validators=[MinValueValidator(1)],
         help_text="Для «Желательно» и «Обязательно». Учитываются очные и онлайн-пары, включая соседние через обед.",
     )
+    forbid_allowances = models.BooleanField("Запретить временные отступления для преподавателя", default=False)
     minimum_mode = models.CharField(
         "минимум в день приезда",
         max_length=8,
@@ -981,6 +982,7 @@ class SolveRun(models.Model):
     heartbeat_at = models.DateTimeField("последний отклик", null=True, blank=True)
 
     # параметры
+    teacher_allowances = models.JSONField(default=list, blank=True, editable=False)
     visit_allowance = models.JSONField(null=True, blank=True, editable=False)
     time_limit_s = models.FloatField("время на вариант, с", default=300)
     variants_requested = models.PositiveSmallIntegerField("вариантов", default=3)

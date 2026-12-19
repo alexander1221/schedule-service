@@ -14,6 +14,7 @@ from collections import Counter, defaultdict
 from dataclasses import dataclass, field
 from typing import Any
 
+from . import teacher_limits as tl
 from .criteria import LABELS, Crit, WeightProfile
 from .domain import (
     CYCLE_WEEKS,
@@ -494,6 +495,57 @@ def validate(
 
     # преподаватели: окна, лимит в день, «приезд ради одной пары»
     for t in p.teachers:
+        limits = tl.TeacherLimits(p, t.id)
+        for rule in (*tl.DAILY, *tl.WEEKLY):
+            if not limits.scoped(rule):
+                continue
+            for number, active in limits.periods(rule):
+                parity = p.week_parity(number)
+                planned = [a for a in good if a.item_id in active and parity in weeks_of(a.week)]
+                if not planned:
+                    continue
+                used = {a.slot_id for a in planned if not a.online_fallback or rule in (tl.MAX_DAY, tl.CONSEC)}
+                for day in [None] if rule in tl.WEEKLY else list(days):
+                    base = tl.baseline(p, t.id, rule, day)
+                    if base is None:
+                        continue
+                    bound = limits.bound(rule, base, number, day)
+                    selected = [s for s in p.slots if s.id in used and day in (None, s.day)]
+                    penalty = 0
+                    if day is None:
+                        actual = len({s.day for s in selected})
+                        criterion = Crit.TEACHER_MIN_VISITS if rule == tl.MIN_DAYS else Crit.TEACHER_MAX_VISITS
+                    elif rule == tl.CONSEC:
+                        actual = streak = 0
+                        for slot in day_slots[day]:
+                            streak = streak + 1 if slot.id in used else 0
+                            actual = max(streak, actual)
+                            penalty += int(streak > base)
+                        criterion = Crit.TEACHER_MAX_CONSEC
+                    else:
+                        actual = len(selected)
+                        if not actual:
+                            continue
+                        criterion = Crit.TEACHER_MIN_DAY if rule == tl.MIN_DAY else Crit.TEACHER_MAX_DAY
+                    diff = base - actual if rule in tl.LOWER else actual - base
+                    if diff <= 0:
+                        continue
+                    message = f"{t.name}, неделя {number}, {LABELS[criterion]}: {actual}, предел {bound}"
+                    if diff > abs(bound - base):
+                        hard(Violation(rule, message))
+                    else:
+                        rep.departures.append(
+                            dict(
+                                rule=rule,
+                                teacher_id=t.id,
+                                week=number,
+                                day=day,
+                                slots=[s.id for s in selected],
+                                baseline=base,
+                                actual=actual,
+                            )
+                        )
+                        add(criterion, penalty or diff, message)
         for number, active in p.visit_periods(t):
             parity = p.week_parity(number)
             planned = [a for a in good if a.item_id in active and parity in weeks_of(a.week)]
@@ -501,13 +553,21 @@ def validate(
                 continue
             count = len({grid.slot_by_id[a.slot_id].day for a in planned if not a.online_fallback})
             where = f"{t.name}, неделя {number}: дней приезда {count}"
-            if t.min_visit_days is not None and count < t.min_visit_days:
+            if (
+                t.min_visit_days is not None
+                and count < t.min_visit_days
+                and not (t.min_visit_days_hard and limits.scoped(tl.MIN_DAYS))
+            ):
                 message = f"{where}, минимум {t.min_visit_days}"
                 if t.min_visit_days_hard:
                     hard(Violation("teacher_min_visits", message))
                 else:
                     add(Crit.TEACHER_MIN_VISITS, t.min_visit_days - count, message)
-            if t.max_visit_days is not None and count > t.max_visit_days:
+            if (
+                t.max_visit_days is not None
+                and count > t.max_visit_days
+                and not (t.max_visit_days_hard and limits.scoped(tl.MAX_DAYS))
+            ):
                 message = f"{where}, максимум {t.max_visit_days}"
                 if t.max_visit_days_hard:
                     hard(Violation("teacher_max_visits", message))
@@ -515,9 +575,15 @@ def validate(
                     add(Crit.TEACHER_MAX_VISITS, count - t.max_visit_days, message)
         t_min, min_hard = p.teacher_minimum(t.id)
         consecutive, required_run = p.teacher_consecutive_limit(t.id)
+        if min_hard and limits.scoped(tl.MIN_DAY):
+            t_min = None
+        if required_run and limits.scoped(tl.CONSEC):
+            consecutive = None
         for k in CYCLE_WEEKS:
             for d in days:
                 limit, limit_hard = p.teacher_limit(t.id, d)
+                if limit_hard and limits.scoped(tl.MAX_DAY):
+                    limit = None
                 ds = day_slots[d]
                 idx = [i for i, s in enumerate(ds) if t_busy.get((t.id, k, s.id))]
                 where = f"{t.name}, {DAY_NAMES[d]} ({WEEK_RU[k]})"

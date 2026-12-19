@@ -134,6 +134,7 @@ def build_problem(sem: m.Semester) -> d.Problem:
             max_visit_days_hard=avail[t.pk].max_visit_days_hard if t.pk in avail else False,
             consecutive_mode=avail[t.pk].consecutive_mode if t.pk in avail else "inherit",
             max_consecutive=avail[t.pk].max_consecutive if t.pk in avail else None,
+            forbid_allowances=avail[t.pk].forbid_allowances if t.pk in avail else False,
             minimum_mode=avail[t.pk].minimum_mode if t.pk in avail else "inherit",
             onsite_minimum=avail[t.pk].onsite_minimum if t.pk in avail else None,
             prefer_free_from_week=preferred_free_from.get(t.pk, {}),
@@ -145,7 +146,8 @@ def build_problem(sem: m.Semester) -> d.Problem:
         .order_by("pk")
     ]
     disciplines = [
-        d.Discipline(str(x.pk), x.name, x.difficulty) for x in m.Discipline.objects.filter(pk__in=used_disciplines)
+        d.Discipline(str(x.pk), x.name, x.difficulty, x.department.name if x.department else "")
+        for x in m.Discipline.objects.filter(pk__in=used_disciplines).select_related("department")
     ]
     room_types = [d.RoomType(t.code, t.name) for t in m.RoomType.objects.all()]
     rooms = [
@@ -396,6 +398,7 @@ def import_problem(p: d.Problem, semester_name: str) -> tuple[m.Semester, IdMap]
             max_visit_days_hard=t.max_visit_days_hard,
             consecutive_mode=t.consecutive_mode,
             max_consecutive=t.max_consecutive,
+            forbid_allowances=t.forbid_allowances,
             minimum_mode=t.minimum_mode,
             onsite_minimum=t.onsite_minimum,
         )
@@ -407,7 +410,10 @@ def import_problem(p: d.Problem, semester_name: str) -> tuple[m.Semester, IdMap]
                 )
     disciplines = {}
     for x in p.disciplines:
-        disciplines[x.id], _ = m.Discipline.objects.get_or_create(name=x.name, defaults={"difficulty": x.difficulty})
+        department = m.Department.objects.get_or_create(name=x.department)[0] if x.department else None
+        disciplines[x.id], _ = m.Discipline.objects.get_or_create(
+            name=x.name, defaults={"difficulty": x.difficulty, "department": department}
+        )
     blocks = {}
     for b in p.blocks:
         blk = m.SyncBlock.objects.create(semester=sem, name=b.name, teaching_weeks=b.teaching_weeks)

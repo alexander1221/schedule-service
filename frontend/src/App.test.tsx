@@ -1,3 +1,4 @@
+import teacherContract from "./teacher-contract.json";
 // Интерфейс целиком с подменённым API: загрузка, перенос мышью и без неё, проверка, пересборка, сравнение.
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { vi } from "vitest";
@@ -425,4 +426,28 @@ test("сценарий открывается по номеру, копируе�
   fireEvent.click(screen.getByText("Запустить сохранённый сценарий"));
   await screen.findByText(/Расчёт №84/, { selector: "[aria-live=polite]" });
   expect(calls.some(c => c.method === "POST" && c.url.endsWith("/scenarios/9/runs"))).toBe(true);
+});
+
+test("индивидуальное правило сохраняет день, недели и кафедру и не допускает обратный период", async () => {
+  const calls = mockApi();
+  render(<App />);
+  await lesson();
+  fireEvent.click(screen.getByText("Расширенные настройки расчёта"));
+  fireEvent.click(screen.getByText("Добавить отступление"));
+  await screen.findByText("Иванова · №15");
+  const controls = within(screen.getByRole("group", { name: "Отступление 1" }));
+  const change = (label: string, value: string) => fireEvent.change(controls.getByLabelText(label), { target: { value } });
+  change("Преподаватель", "15");
+  change("Кафедра", "Кино");
+  change("День недели", "1");
+  change("Первая неделя", "13");
+  change("Последняя неделя", "12");
+  fireEvent.click(screen.getByText("Запустить с уступкой"));
+  expect(calls.some(c => c.method === "POST")).toBe(false);
+  change("Последняя неделя", "");
+  fireEvent.click(screen.getByText("Запустить с уступкой"));
+  await screen.findByText(/Индивидуальные отступления/);
+  expect(calls.find(c => c.method === "POST")?.body).toMatchObject({teacher_allowances: [teacherContract]});
+  fireEvent.click(screen.getByText("Удалить отступление"));
+  expect(screen.getByText("Запустить строгий расчёт")).toBeTruthy();
 });

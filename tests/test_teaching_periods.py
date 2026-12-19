@@ -217,7 +217,7 @@ def test_strictest_floor_and_protected_rules():
     assert VISIT_MINIMUM.minimum(2, 0) == 1
     assert VISIT_MINIMUM.minimum(2, 2, 1) == VISIT_MINIMUM.minimum(2, 1, 2) == 2
     for rule in CONSTRAINTS.values():
-        if rule is not VISIT_MINIMUM:
+        if rule.priority == "mandatory":
             assert rule.max_deviation == 0 and rule.minimum(2, 0) == 2
 
 

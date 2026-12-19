@@ -35,6 +35,7 @@ from typing import Any
 
 from ortools.sat.python import cp_model
 
+from .. import teacher_limits as tl
 from ..criteria import ROOM_STAGE_CRITS, Crit, Mode, WeightProfile
 from ..domain import (
     CYCLE_WEEKS,
@@ -268,6 +269,7 @@ class _Builder:
         self.merge_var: dict[str, Lit] = {}
         self.online_pairs: list[Lit] = []
         self.visit_deficits: list[Expr] = []
+        self.affected: list[Expr] = []
         self.crit: dict[Crit, list[Expr]] = defaultdict(list)
         self.with_assumptions = assumptions
         #: Наборы аудиторий-отсечения, найденные на этапе 2.
@@ -554,9 +556,15 @@ class _Builder:
                 by_t[t].append(u)
         cost = self.prof.pref_cost
         for t, units in by_t.items():
-            self._visit_days(t, units)
+            scoped = tl.TeacherLimits(p, t)
+            self._scoped_limits(scoped, units)
+            self._visit_days(t, units, scoped)
             t_min, min_hard = p.teacher_minimum(t)
             consecutive, required_run = p.teacher_consecutive_limit(t)
+            if min_hard and scoped.scoped(tl.MIN_DAY):
+                t_min = None
+            if required_run and scoped.scoped(tl.CONSEC):
+                consecutive = None
             run_lit = None
             if required_run and consecutive is not None:
                 run_lit = self._assume(f"tcons:{t}", f"максимум {consecutive} пар подряд у {p.teacher_by_id[t].name}")
@@ -572,6 +580,8 @@ class _Builder:
             for k in CYCLE_WEEKS:
                 for d in p.grid.days:
                     limit, hard = limits[d]
+                    if hard and scoped.scoped(tl.MAX_DAY):
+                        limit = None
                     occ: list[Expr] = []
                     onsite: list[Expr] = []
                     for s in p.grid.day_slots(d):
@@ -625,7 +635,79 @@ class _Builder:
                             penalty = self._pos(f"tmin[{t},{d},{k.value}]", deficit, t_min)
                             self.crit[Crit.TEACHER_MIN_DAY].append(penalty)
 
-    def _visit_days(self, teacher_id: str, units: list[Unit]) -> None:
+    def _scoped_limits(self, limits: tl.TeacherLimits, units: list[Unit]) -> None:
+        p = self.p
+        teacher = limits.key
+        costs: list[Lit] = []
+
+        def constrain(name: str, excess: Expr, delta: int, criterion: Crit) -> None:
+            self.m.add(excess <= delta)
+            if delta:
+                cost = self._pos(name, excess, delta)
+                costs.append(cost)
+                self.crit[criterion].append(cost)
+
+        for rule in (*tl.DAILY, *tl.WEEKLY):
+            if not limits.scoped(rule):
+                continue
+            for number, active in limits.periods(rule):
+                k = p.week_parity(number)
+                key = f"{rule}[{teacher},{number}]"
+                members = [(u, it) for u in units for it in u.items if it.id in active]
+                planned: list[Expr] = []
+                visits: list[Expr] = []
+                for day in p.grid.days:
+                    name = f"{key}:{day}"
+                    occ: list[Expr] = []
+                    for slot in p.grid.day_slots(day):
+                        terms: list[Expr] = []
+                        for u, it in members:
+                            if (slot.id, k) in u.o:
+                                x = u.o[slot.id, k]
+                                planned.append(x)
+                                terms.append(x if rule in (tl.MAX_DAY, tl.CONSEC) else u.attending(it, slot.id, k))
+                        occ.append(self._or(name + slot.id, terms, exact=True))
+                    total = sum(occ)
+                    if rule in tl.WEEKLY:
+                        visits.append(self._or(name, occ, exact=True))
+                        continue
+                    base = tl.baseline(p, teacher, rule, day)
+                    if base is None:
+                        continue
+                    bound = limits.bound(rule, base, number, day)
+                    if rule == tl.MIN_DAY:
+                        came = self._or(name, occ, exact=True)
+                        constrain(name, base * came - total, base - bound, Crit.TEACHER_MIN_DAY)
+                    elif rule == tl.MAX_DAY:
+                        constrain(name, total - base, bound - base, Crit.TEACHER_MAX_DAY)
+                    else:
+                        for i in range(len(occ) - bound):
+                            self.m.add(sum(occ[i : i + bound + 1]) <= bound)
+                        if bound > base:
+                            for i in range(len(occ) - base):
+                                constrain(f"{name}:{i}", sum(occ[i : i + base + 1]) - base, 1, Crit.TEACHER_MAX_CONSEC)
+                if rule in tl.WEEKLY:
+                    base = tl.baseline(p, teacher, rule, None)
+                    if base is None:
+                        continue
+                    bound = limits.bound(rule, base, number)
+                    if rule == tl.MIN_DAYS:
+                        constrain(
+                            key,
+                            base * self._or(key, planned, exact=True) - sum(visits),
+                            base - bound,
+                            Crit.TEACHER_MIN_VISITS,
+                        )
+                    else:
+                        constrain(key, sum(visits) - base, bound - base, Crit.TEACHER_MAX_VISITS)
+        if costs:
+            touched = self.m.new_bool_var(f"affected[{teacher}]")
+            for cost in costs:
+                self.m.add(cost == 0).only_enforce_if(touched.negated())
+            self.affected.append(touched)
+            self.visit_deficits.extend(costs)
+
+    def _visit_days(self, teacher_id: str, units: list[Unit], scoped: tl.TeacherLimits) -> None:
         p = self.p
         teacher = p.teacher_by_id[teacher_id]
         for week, active in p.visit_periods(teacher):
@@ -647,6 +729,10 @@ class _Builder:
                 continue
             total = sum(visits)
             low, high = teacher.min_visit_days, teacher.max_visit_days
+            if teacher.min_visit_days_hard and scoped.scoped(tl.MIN_DAYS):
+                low = None
+            if teacher.max_visit_days_hard and scoped.scoped(tl.MAX_DAYS):
+                high = None
             if low is not None:
                 # Перевод пары в онлайн не должен отключать обязательный минимум.
                 deficit = low * self._or(key + ":planned", planned, exact=True) - total
@@ -1086,8 +1172,10 @@ class _Builder:
         priorities: list[tuple[str, Expr]] = []
         if self.online_pairs:
             priorities.append(("минимум переводов в онлайн", sum(self.online_pairs)))
+        if self.affected:
+            priorities.append(("минимум затронутых преподавателей", sum(self.affected)))
         if self.visit_deficits:
-            priorities.append(("минимум уступок по дням приезда", sum(self.visit_deficits)))
+            priorities.append(("минимум отступлений", sum(self.visit_deficits)))
         stages = len(priorities) + len(levels)
         proven = True
         for li in range(stages):

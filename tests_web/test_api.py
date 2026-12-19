@@ -758,3 +758,103 @@ def test_scenario_reference_and_isolation(api, variant):
     assert run.input_snapshot["reference"]["schedule"]["assignments"]
     assert run.reference_id == variant.pk
     assert api.get(f"{API}/variants/{variant.pk}").status_code == 200
+
+
+@pytest.mark.django_db(transaction=True)
+def test_scoped_teacher_interfaces(api, dispatcher, monkeypatch, capsys, local_transport):
+    import json
+    from pathlib import Path
+
+    from mcp_server.client import ApiClient, ApiError
+    from mcp_server.service_cli import main
+    from mcp_server.tools import make_tools
+    from scheduler.validator import validate
+    from tests.helpers import add_item, tiny
+    from timetable.services.problem import import_problem
+    from timetable.services.variants import load_variant
+
+    p = tiny()
+    p.teachers[0].minimum_mode = "hard"
+    p.teachers[0].onsite_minimum = 2
+    p.disciplines[0].department = "Кино"
+    add_item(p, "short", teaching_weeks=12)
+    add_item(p, "long", online=True, teacher_in_room=True)
+    sem, ids = import_problem(p, "Контроль пределов")
+    teacher = str(ids.teachers["t1"])
+    rule = json.loads((Path(__file__).parents[1] / "frontend/src/teacher-contract.json").read_text())
+    rule["teacher_id"] = teacher
+    session = Client()
+    session.force_login(dispatcher)
+    _, token = ApiToken.issue(dispatcher, "CLI")
+    monkeypatch.setenv("RASPISANIE_TOKEN", token)
+    tools = {t.name: t.fn for t in make_tools(ApiClient(local_transport, token))}
+    flags = ["--server", local_transport, "--json"]
+    path = f"{API}/semesters/{sem.pk}"
+    opts = {"variants": 1, "time_limit_s": 10, "teacher_allowances": [rule]}
+    cmd = [*flags, "start", str(sem.pk), "--seconds", "10", "--variants", "1", "--teacher-allowances"]
+    invalid = [{**rule, "to_week": 12}]
+    for client in (session, api):
+        assert jpost(client, path + "/runs", {"teacher_allowances": invalid}).status_code == 400
+        assert jpost(client, path + "/runs", {"teacher_allowances": [{**rule, "rule": "pins"}]}).status_code == 422
+    with pytest.raises(ApiError):
+        tools["start_calculation"](sem.pk, teacher_allowances=invalid)
+    assert main([*cmd, json.dumps(invalid)]) == 1
+    assert not sem.runs.exists()
+    scenario = jpost(session, path + "/scenarios", {"name": "Индивидуальный", "options": opts}).json()
+    assert scenario["options"]["teacher_allowances"] == [rule]
+    reports = []
+    for channel in ("session", "api", "cli", "mcp", "scenario"):
+        if channel == "scenario":
+            tools["run_scenario"](scenario["id"])
+        elif channel == "mcp":
+            tools["start_calculation"](sem.pk, **opts)
+        elif channel == "cli":
+            assert main([*cmd, json.dumps([rule])]) == 0
+        else:
+            assert jpost(session if channel == "session" else api, path + "/runs", opts).status_code == 201
+        run = sem.runs.get(status="queued")
+        call_command("solve_worker", "--once")
+        capsys.readouterr()
+        assert main([*flags, "status", str(run.pk)]) == 0
+        result = json.loads(capsys.readouterr().out)
+        assert session.get(f"{API}/runs/{run.pk}").json() == result
+        assert result["teacher_allowances"] == [rule]
+        (vid,) = result["variant_ids"]
+        entries = result["departures"][str(vid)]
+        assert [x["week"] for x in entries] == [13, 14]
+        assert all(d["rule"] == "teacher_min_day" and d["actual"] == 1 for d in entries)
+        problem, schedule = load_variant(sem.variants.get(pk=vid))
+        report = validate(problem, schedule)
+        assert report.ok and report.departures == entries
+        reports.append(report.total)
+        assert "Неделя 13" in tools["run_status"](run.pk)
+        assert jpost(api, f"{API}/variants/{vid}/approve").status_code == 403
+    assert len(set(reports)) == 1
+    assert main([*flags, "scenario-edit", str(scenario["id"]), "--strict"]) == 0
+    strict = jpost(api, f"{API}/scenarios/{scenario['id']}/runs").json()
+    call_command("solve_worker", "--once")
+    assert sem.runs.get(pk=strict["id"]).solver_status == "precheck_failed"
+    m.TeacherAvailability.objects.filter(semester=sem).update(forbid_allowances=True)
+    assert jpost(api, path + "/runs", opts).status_code == 400
+
+
+def test_scenario_digest_before_teacher_allowances():
+    import hashlib
+    import json
+
+    from scheduler.serialization import problem_to_dict
+    from tests.helpers import tiny
+    from timetable.services.scenarios import digest
+
+    p = tiny()
+    source = problem_to_dict(p)
+    old = problem_to_dict(p)
+    old["problem"].pop("teacher_allowances")
+    for t in old["problem"]["teachers"]:
+        t.pop("forbid_allowances")
+    for d in old["problem"]["disciplines"]:
+        d.pop("department")
+    assert digest(source) == hashlib.sha256(json.dumps(old, sort_keys=True).encode()).hexdigest()
+    assert source == problem_to_dict(p)
+    p.teachers[0].forbid_allowances = True
+    assert digest(source) != digest(problem_to_dict(p))

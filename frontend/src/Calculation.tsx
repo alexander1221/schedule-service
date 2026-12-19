@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { api } from "./api";
-import type { Run, Scenario, ScenarioHistory } from "./types";
+import { TeacherLimits, allowanceSummary, ruleNames } from "./TeacherLimits";
+import type { TeacherAllowance, Run, Scenario, ScenarioHistory } from "./types";
 
 type Props = {
   semester: number;
@@ -12,6 +13,7 @@ type Props = {
 
 export function Calculation({ semester, selected, run, onRun, fail }: Props) {
   const [teachers, setTeachers] = useState<{ id: number; name: string }[]>([]);
+  const [limits, setLimits] = useState<TeacherAllowance[]>([]);
   const [allow, setAllow] = useState(false);
   const [pending, setPending] = useState(false);
   const [list, setList] = useState<Scenario[] | null>(null);
@@ -33,7 +35,8 @@ export function Calculation({ semester, selected, run, onRun, fail }: Props) {
   async function openScenario(id: number) {
     const item = id ? await api.scenario(id) : null;
     if (item && item.semester_id !== semester) throw new Error("Сценарий другого семестра");
-    if (item?.options.visit_allowance) setTeachers(await api.teachers(semester));
+    if (item?.options.visit_allowance || item?.options.teacher_allowances?.length) setTeachers(await api.teachers(semester));
+    setLimits(item?.options.teacher_allowances ?? []);
     setAllow(Boolean(item?.options.visit_allowance));
     setCurrent(item);
     setDirty(false);
@@ -97,6 +100,7 @@ export function Calculation({ semester, selected, run, onRun, fail }: Props) {
         const action = (event.nativeEvent as SubmitEvent).submitter?.getAttribute("value");
         const values = {
           ...options,
+          ...((current || limits.length > 0) && {teacher_allowances: limits.map(a => ({...a, department:a.department?.trim() || null}))}),
           ...(data.get("name_prefix") && { name_prefix: data.get("name_prefix") }),
           reference_variant_id: current ? Number(data.get("ref")) || null : selected && data.has("reference") ? selected : null,
           ...(data.get("seconds") && { time_limit_s: Number(data.get("seconds")) }),
@@ -134,7 +138,7 @@ export function Calculation({ semester, selected, run, onRun, fail }: Props) {
           <label>Минимум отличий <input type="number" name="min_diff" defaultValue={settings?.min_diff ?? ""} required={!!current} min={0} /></label>
           <label>Название <input name="name_prefix" defaultValue={settings?.name_prefix ?? ""} required={!!current} maxLength={80} /></label>
         </details>
-        <label><input type="checkbox" checked={allow} onChange={(e) => {
+        <label><input type="checkbox" disabled={limits.length > 0} checked={allow} onChange={(e) => {
           setAllow(e.target.checked);
           if (e.target.checked) api.teachers(semester).then(setTeachers).catch(fail);
         }} /> Разрешить одну пару на площадке вместо двух</label>
@@ -146,7 +150,10 @@ export function Calculation({ semester, selected, run, onRun, fail }: Props) {
           <label>С недели <input name="week" type="number" min={3} defaultValue={settings?.visit_allowance?.from_week ?? 13} required /></label>
           <small>Только для общего обязательного минимума. Личные правила и запреты сохраняются.</small>
         </>}
-        {!current && <button disabled={pending}>{allow ? "Запустить с уступкой" : "Запустить строгий расчёт"}</button>}
+        {!allow && <TeacherLimits rules={limits} teachers={teachers}
+          loadTeachers={() => api.teachers(semester).then(setTeachers).catch(fail)}
+          update={items => { setLimits(items); setDirty(true); }} />}
+        {!current && <button disabled={pending}>{allow || limits.length ? "Запустить с уступкой" : "Запустить строгий расчёт"}</button>}
         <label>Название сценария <input name="scenarioName" maxLength={100} defaultValue={current?.name} /></label>
         <button value="save" disabled={pending}>{current ? "Сохранить изменения" : "Сохранить сценарий"}</button>
         {current && <button value="copy" disabled={pending}>Сохранить копию</button>}
@@ -163,7 +170,8 @@ export function Calculation({ semester, selected, run, onRun, fail }: Props) {
         Расчёт №{run.id} · {run.status_label} · {run.variants_requested} × {run.time_limit_s} с
         <p>{run.reference_variant_id ? "От варианта №" + run.reference_variant_id : "Новый расчёт"} · {rule
           ? `Преподаватель №${rule.teacher_id}, с недели ${rule.from_week} разрешена 1 пара вместо 2`
-          : "Строгий режим"}</p>
+          : run.teacher_allowances?.length ? "Индивидуальные отступления" : "Строгий режим"}</p>
+        {run.teacher_allowances?.map((a,i) => <p key={i}>{allowanceSummary(a)}</p>)}
         <p>Профиль {run.preset_id ?? "стандартный"}, ядер {run.workers}, seed {run.seed},
           минимум отличий {run.min_diff}, название «{run.name_prefix}»</p>
         {run.message}
@@ -172,9 +180,9 @@ export function Calculation({ semester, selected, run, onRun, fail }: Props) {
           return (
             <p key={id}>
               Вариант №{id} · штраф {run.variant_scores?.[id] ?? "не рассчитан"}
-              {entries && (entries.length ? entries.map(d => (
-                <span key={d.week + "-" + d.day}>
-                  <br />Неделя {d.week}, день {d.day}, слоты {d.slots.join(", ")} — {d.actual} из {d.baseline}
+              {entries && (entries.length ? entries.map((d,i) => (
+                <span key={i}>
+                  <br />{d.rule && `№${d.teacher_id} · ${ruleNames[d.rule]} · `}Неделя {d.week}{d.day && `, день ${d.day}`}, слоты {d.slots.join(", ")} — {d.actual} из {d.baseline}
                 </span>
               )) : " · Уступка не потребовалась")}
             </p>

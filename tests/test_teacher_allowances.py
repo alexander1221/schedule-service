@@ -1,0 +1,126 @@
+from dataclasses import replace
+
+import pytest
+
+from scheduler import teacher_limits as tl
+from scheduler.domain import Pin, Week
+from scheduler.precheck import precheck
+from scheduler.serialization import problem_from_dict, problem_to_dict
+from scheduler.validator import validate
+
+from .helpers import add_item, tiny
+from .test_solver import solve
+
+
+def test_personal_minimum_periods_booking_and_ban():
+    p = tiny(days=[1, 2], n_teachers=2)
+    for t in p.teachers:
+        t.minimum_mode = "hard"
+        t.onsite_minimum = 2
+    add_item(p, "short", teaching_weeks=12)
+    add_item(p, "booking", online=True, teacher_in_room=True)
+    add_item(p, "colleague", teacher="t2", n=4)
+    p.pins = [Pin("short", Week.BOTH, "1-1"), Pin("booking", Week.BOTH, "1-2")]
+    rule = tl.TeacherAllowance(tl.MIN_DAY, "t1", from_week=13, day=1)
+    p.teacher_allowances = [rule]
+    p = problem_from_dict(problem_to_dict(p))
+    result = solve(p)
+    assert result.variants, result.diagnostics
+    schedule = result.variants[0].schedule
+    departures = validate(p, schedule).departures
+    assert {d["week"] for d in departures} == {13, 14}
+    assert all(d["teacher_id"] == "t1" and d["slots"] == ["1-2"] for d in departures)
+    for change in (
+        dict(from_week=14),
+        dict(to_week=14),
+        dict(day=2),
+        dict(parity="odd"),
+        dict(parity="even"),
+        dict(teacher_id="t2"),
+    ):
+        p.teacher_allowances = [replace(rule, **change)]
+        assert not validate(p, schedule).ok and not solve(p).variants
+    p.teacher_allowances = [rule]
+    p.teachers[0].forbid_allowances = True
+    assert p.allowance_error() and not solve(p).variants
+    p.teacher_allowances = []
+    assert not validate(p, schedule).ok and not solve(p).variants
+
+
+@pytest.mark.parametrize("rule", [tl.MAX_DAY, tl.CONSEC, tl.MIN_DAYS, tl.MAX_DAYS])
+def test_other_bounds(rule):
+    p = tiny(days=[1, 2])
+    t = p.teachers[0]
+    add_item(p, "a")
+    add_item(p, "b")
+    p.pins = [Pin("a", Week.BOTH, "1-1"), Pin("b", Week.BOTH, "2-1" if rule == tl.MAX_DAYS else "1-2")]
+    if rule == tl.MAX_DAY:
+        t.max_per_day, t.max_per_day_hard = 1, True
+    elif rule == tl.CONSEC:
+        t.consecutive_mode, t.max_consecutive = "hard", 1
+    elif rule == tl.MIN_DAYS:
+        t.min_visit_days, t.min_visit_days_hard = 2, True
+    else:
+        t.max_visit_days, t.max_visit_days_hard = 1, True
+    assert not solve(p).variants
+    a = tl.TeacherAllowance(rule, "t1")
+    p.teacher_allowances = [a]
+    res = solve(p)
+    assert res.variants, res.diagnostics
+    schedule = res.variants[0].schedule
+    assert [d["week"] for d in validate(p, schedule).departures] == [1, 2]
+    p.teacher_allowances = [replace(a, to_week=2)]
+    assert not validate(p, schedule).ok and not solve(p).variants
+
+
+def test_department_strictest_and_personal_prohibition():
+    p = tiny()
+    p.disciplines[0].department = "Кино"
+    add_item(p, "a", n=6)
+    t = p.teachers[0]
+    t.max_per_day, t.max_per_day_hard = 1, True
+    general = tl.TeacherAllowance(tl.MAX_DAY, department="Кино", deviation=2)
+    personal = tl.TeacherAllowance(tl.MAX_DAY, "t1")
+    p.teacher_allowances = [general]
+    assert solve(p).variants
+    for rules in ([personal, general], [general, personal]):
+        p.teacher_allowances = rules
+        assert not solve(p).variants
+    t.forbid_allowances = True
+    assert any(f.code == "visit_allowance" for f in precheck(p))
+
+
+def test_week_twelve_stays_strict_and_parity_uses_semester_start():
+    p = tiny()
+    p.semester.first_week = Week.EVEN
+    p.policy.teacher_min_per_day_hard = True
+    short = add_item(p, "short", teaching_weeks=11)
+    add_item(p, "long")
+    a = tl.TeacherAllowance(tl.MIN_DAY, "t1", from_week=13)
+    p.teacher_allowances = [a]
+    assert any("неделя 12" in f.message for f in precheck(p))
+    assert not solve(p).variants
+    short.teaching_weeks = 12
+    p.teacher_allowances = [replace(a, parity="even", to_week=13), replace(a, from_week=14)]
+    assert solve(p).variants
+    p.teacher_allowances = [replace(a, parity="odd", to_week=13)]
+    assert p.allowance_error()
+
+
+def test_department_excludes_opt_out_and_soft_minimum():
+    p = tiny(n_teachers=3)
+    p.disciplines[0].department = "Кино"
+    for t in p.teachers:
+        add_item(p, t.id, teacher=t.id)
+        t.minimum_mode = "hard"
+        t.onsite_minimum = 2
+    p.teachers[1].forbid_allowances = True
+    p.teachers[2].minimum_mode = "soft"
+    p.teacher_allowances = [tl.TeacherAllowance(tl.MIN_DAY, department="Кино")]
+    assert not p.allowance_error()
+    assert not solve(p).variants
+    p.teachers[1].forbid_allowances = False
+    report = validate(p, solve(p).variants[0].schedule)
+    assert {d["teacher_id"] for d in report.departures} == {"t1", "t2"}
+    p.teacher_allowances = [tl.TeacherAllowance(tl.MIN_DAY, "t3")]
+    assert p.allowance_error()

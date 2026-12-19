@@ -27,6 +27,8 @@ from functools import cached_property
 from itertools import pairwise, product
 
 from .constraints import FIRST_LATER_WEEK, VISIT_BASELINE, VISIT_FLOOR, VISIT_MINIMUM
+from .teacher_limits import MIN_DAY, TeacherAllowance, TeacherLimits
+from .teacher_limits import allowance_error as teacher_allowance_error
 
 # ---------------------------------------------------------------- перечисления
 
@@ -273,6 +275,7 @@ class Teacher:
     max_visit_days_hard: bool = False
     odd_prefs: dict[str, int] = field(default_factory=dict)
     even_prefs: dict[str, int] = field(default_factory=dict)
+    forbid_allowances: bool = False
 
 
 @dataclass
@@ -280,6 +283,7 @@ class Discipline:
     id: str
     name: str
     difficulty: int = 0  # >= Policy.heavy_threshold -> «тяжёлая»
+    department: str = ""
 
 
 @dataclass
@@ -464,14 +468,19 @@ class Problem:
     policy: Policy = field(default_factory=Policy)
 
     visit_allowance: VisitAllowance | None = None
+    teacher_allowances: list[TeacherAllowance] = field(default_factory=list)
 
     def allowance_error(self) -> str | None:
         rule = self.visit_allowance
         if rule is None:
-            return None
+            return teacher_allowance_error(self)
+        if self.teacher_allowances:
+            return "Не совмещайте visit_allowance и teacher_allowances"
         teacher = self.teacher_by_id.get(rule.teacher_id)
         if teacher is None or not any(rule.teacher_id in item.teacher_ids for item in self.items):
             return "Преподаватель отсутствует в нагрузке семестра"
+        if teacher.forbid_allowances:
+            return "Установлен личный запрет на отступления"
         if teacher.minimum_mode != "inherit" or self.teacher_minimum(teacher.id) != (VISIT_BASELINE, True):
             return "Уступка доступна только при унаследованном обязательном минимуме 2"
         if (
@@ -486,7 +495,7 @@ class Problem:
         rule = self.visit_allowance
         if kind == "teacher" and rule and rule.teacher_id == key and week >= rule.from_week:
             # Даже для повреждённого снимка личный предел остаётся обязательным.
-            if self.teacher_by_id[key].minimum_mode != "inherit":
+            if self.teacher_by_id[key].minimum_mode != "inherit" or self.teacher_by_id[key].forbid_allowances:
                 return baseline
             return VISIT_MINIMUM.minimum(baseline, rule.minimum)
         return baseline
@@ -754,6 +763,8 @@ class Problem:
         rules = []
         for t in self.teachers:
             minimum, hard = self.teacher_minimum(t.id)
+            if hard and TeacherLimits(self, t.id).scoped(MIN_DAY):
+                continue
             # Сохраняем прежнюю оценку для снимков с общим мягким минимумом.
             if minimum and minimum > 1 and (hard or t.minimum_mode == "soft"):
                 items = {it.id for it in self.items if it.needs_room and t.id in it.teacher_ids}
