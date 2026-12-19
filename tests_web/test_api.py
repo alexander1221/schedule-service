@@ -781,7 +781,7 @@ def test_scoped_teacher_interfaces(api, dispatcher, monkeypatch, capsys, local_t
     add_item(p, "long", online=True, teacher_in_room=True)
     sem, ids = import_problem(p, "Контроль пределов")
     teacher = str(ids.teachers["t1"])
-    rule = json.loads((Path(__file__).parents[1] / "frontend/src/teacher-contract.json").read_text())
+    rule = json.loads((Path(__file__).parents[1] / "frontend/src/teacher-contract.json").read_text(encoding="utf-8"))
     rule["teacher_id"] = teacher
     session = Client()
     session.force_login(dispatcher)
@@ -800,7 +800,9 @@ def test_scoped_teacher_interfaces(api, dispatcher, monkeypatch, capsys, local_t
         tools["start_calculation"](sem.pk, teacher_allowances=invalid)
     assert main([*cmd, json.dumps(invalid)]) == 1
     assert not sem.runs.exists()
-    scenario = jpost(session, path + "/scenarios", {"name": "Индивидуальный", "options": opts}).json()
+    response = jpost(session, path + "/scenarios", {"name": "Индивидуальный", "options": opts})
+    assert response.status_code == 201, response.json()
+    scenario = response.json()
     assert scenario["options"]["teacher_allowances"] == [rule]
     reports = []
     for channel in ("session", "api", "cli", "mcp", "scenario"):
