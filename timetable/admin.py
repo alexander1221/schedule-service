@@ -770,6 +770,23 @@ class AvailabilityForm(forms.ModelForm):
 @admin.register(m.TeacherAvailability)
 class TeacherAvailabilityAdmin(PrefGridMixin, admin.ModelAdmin):
     form = AvailabilityForm
+    fieldsets = (
+        (None, {"fields": ("teacher", "semester", "prefs")}),
+        (
+            "Дни приезда в неделю",
+            {
+                "description": "Для каждой границы без галочки действует пожелание. Онлайн из дома не считается.",
+                "fields": (("min_visit_days", "min_visit_days_hard"), ("max_visit_days", "max_visit_days_hard")),
+            },
+        ),
+        (
+            "Нагрузка в течение дня",
+            {
+                "fields": (("consecutive_mode", "max_consecutive"), ("minimum_mode", "onsite_minimum")),
+            },
+        ),
+        (None, {"fields": ("submitted_at",)}),
+    )
     inlines = [TeacherFreePeriodInline]
     pref_fields = ("prefs",)
     list_display = ["teacher", "semester", "minimum_mode", "onsite_minimum", "submitted_at", "forbidden", "filled"]

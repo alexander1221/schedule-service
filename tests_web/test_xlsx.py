@@ -288,3 +288,28 @@ def test_consecutive_limit_roundtrip_and_old_workbook(synthetic):
     ws.delete_cols(mode, 2)
     assert import_references(sem, _save(wb), dry_run=False).ok
     assert build_problem(sem).teacher_consecutive_limit(str(t.pk)) == (3, False)
+
+
+def test_visit_days_roundtrip_partial_import_and_validation(synthetic):
+    sem = synthetic[0]
+    wb = _wb(export_references(sem))
+    ws = wb["Доступность"]
+    cols = {cell.value: cell.column for cell in ws[1]}
+    t = m.Teacher.objects.get(name=ws.cell(2, 1).value)
+    low, high = cols["Минимум дней приезда"], cols["Максимум дней приезда"]
+    ws.cell(2, low).value = 2
+    ws.cell(2, low + 1).value = "Желательно"
+    ws.cell(2, high).value = 3
+    ws.cell(2, high + 1).value = "Обязательно"
+    assert import_references(sem, _save(wb), dry_run=False).ok
+    out = _wb(export_references(sem))["Доступность"]
+    assert out.cell(2, low).value == 2 and out.cell(2, high + 1).value == "Обязательно"
+    ws.cell(2, low).value = None
+    ws.cell(2, low + 1).value = None
+    ws.cell(2, high).value = 1
+    assert not import_references(sem, _save(wb), dry_run=False).ok
+    ws.delete_cols(low, 4)
+    assert import_references(sem, _save(wb), dry_run=False).ok
+    teacher = build_problem(sem).teacher_by_id[str(t.pk)]
+    assert (teacher.min_visit_days, teacher.min_visit_days_hard) == (2, False)
+    assert (teacher.max_visit_days, teacher.max_visit_days_hard) == (3, True)

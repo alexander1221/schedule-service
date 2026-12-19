@@ -246,6 +246,30 @@ def precheck(p: Problem) -> list[Finding]:
                 f"У {t.name} {load} пар за двухнедельный цикл, а доступных слотов {2 * cap} (по {cap} в неделю{extra})",
             )
         onsite_cap = sum(onsite_by_day.values())
+        low, high = t.min_visit_days, t.max_visit_days
+        if low is not None and high is not None and low > high:
+            err("visit_range", f"У {t.name} минимум дней приезда {low} больше максимума {high}")
+        if high is not None and t.max_visit_days_hard:
+            visit_cap = sum(sorted(onsite_by_day.values(), reverse=True)[:high])
+            if onsite_load[t.id] > 2 * visit_cap:
+                err(
+                    "teacher_max_visits",
+                    f"У {t.name} за цикл {onsite_load[t.id]} очных пар, за {high} дн. в неделю "
+                    f"можно разместить не более {2 * visit_cap} за цикл",
+                )
+        if low is not None and t.min_visit_days_hard:
+            for number, active in p.visit_periods(t):
+                lessons = [p.item_by_id[i] for i in active]
+                if not any(it.weekly_count for it in lessons):
+                    continue
+                available_days = sum(v > 0 for v in free_by_day.values())
+                upper = min(available_days, sum(it.weekly_count + it.blink_count for it in lessons))
+                if upper < low:
+                    err(
+                        "teacher_min_visits",
+                        f"У {t.name} на неделе {number} возможно до {upper} дней приезда при минимуме {low}",
+                    )
+                    break
         minimum, min_hard = p.teacher_minimum(t.id)
         if min_hard and minimum and minimum > 1 and onsite_load[t.id]:
             # Дистанционная пара с бронью аудитории тоже считается приездом.

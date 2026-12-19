@@ -491,6 +491,25 @@ def validate(
 
     # преподаватели: окна, лимит в день, «приезд ради одной пары»
     for t in p.teachers:
+        for number, active in p.visit_periods(t):
+            parity = p.week_parity(number)
+            planned = [a for a in good if a.item_id in active and parity in weeks_of(a.week)]
+            if not planned:
+                continue
+            count = len({grid.slot_by_id[a.slot_id].day for a in planned if not a.online_fallback})
+            where = f"{t.name}, неделя {number}: дней приезда {count}"
+            if t.min_visit_days is not None and count < t.min_visit_days:
+                message = f"{where}, минимум {t.min_visit_days}"
+                if t.min_visit_days_hard:
+                    hard(Violation("teacher_min_visits", message))
+                else:
+                    add(Crit.TEACHER_MIN_VISITS, t.min_visit_days - count, message)
+            if t.max_visit_days is not None and count > t.max_visit_days:
+                message = f"{where}, максимум {t.max_visit_days}"
+                if t.max_visit_days_hard:
+                    hard(Violation("teacher_max_visits", message))
+                else:
+                    add(Crit.TEACHER_MAX_VISITS, count - t.max_visit_days, message)
         t_min, min_hard = p.teacher_minimum(t.id)
         consecutive, required_run = p.teacher_consecutive_limit(t.id)
         for k in CYCLE_WEEKS:

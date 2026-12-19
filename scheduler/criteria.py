@@ -22,6 +22,8 @@ class Crit(StrEnum):
     COURSE_MAX_DAY = "course_max_day"
     COURSE_MIN_DAY = "course_min_day"
     COURSE_MAX_CONSEC = "course_max_consec"
+    TEACHER_MIN_VISITS = "teacher_min_visits"
+    TEACHER_MAX_VISITS = "teacher_max_visits"
     TEACHER_MAX_CONSEC = "teacher_max_consec"
     TEACHER_MAX_DAY = "teacher_max_day"
     TEACHER_MIN_DAY = "teacher_min_day"
@@ -46,6 +48,8 @@ LABELS: dict[Crit, str] = {
     Crit.COURSE_MAX_DAY: "Превышение максимума пар в день (курс)",
     Crit.COURSE_MIN_DAY: "Недобор минимума пар в учебный день (курс)",
     Crit.COURSE_MAX_CONSEC: "Превышение пар подряд (курс)",
+    Crit.TEACHER_MIN_VISITS: "Недостаточно дней приезда",
+    Crit.TEACHER_MAX_VISITS: "Лишние дни приезда",
     Crit.TEACHER_MAX_CONSEC: "Превышение пар подряд (преподаватель)",
     Crit.TEACHER_MAX_DAY: "Превышение пар в день (преподаватель)",
     Crit.TEACHER_MIN_DAY: "Преподаватель приезжает ради одной пары",
@@ -74,6 +78,8 @@ DEFAULT_WEIGHTS: dict[Crit, int] = {
     Crit.COURSE_MAX_DAY: 40,
     Crit.COURSE_MIN_DAY: 25,
     Crit.COURSE_MAX_CONSEC: 20,
+    Crit.TEACHER_MIN_VISITS: 40,
+    Crit.TEACHER_MAX_VISITS: 40,
     Crit.TEACHER_MAX_CONSEC: 40,
     Crit.TEACHER_MAX_DAY: 40,
     Crit.TEACHER_MIN_DAY: 20,
