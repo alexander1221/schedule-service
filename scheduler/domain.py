@@ -263,6 +263,8 @@ class Teacher:
     minimum_mode: str = "inherit"
     onsite_minimum: int | None = None
     weekday_limits: dict[int, DayLimit] = field(default_factory=dict)
+    consecutive_mode: str = "inherit"
+    max_consecutive: int | None = None
 
 
 @dataclass
@@ -421,6 +423,8 @@ class Policy:
     #: 100%); при выборе аудитории размер остаётся лишь мягким ориентиром «по росту».
     check_capacity: bool = True
     teacher_min_per_day_hard: bool = False
+    teacher_max_consecutive: int | None = None
+    teacher_max_consecutive_hard: bool = False
 
 
 # ---------------------------------------------------------------- задача
@@ -639,6 +643,14 @@ class Problem:
         if not parts:
             return [()]
         return [tuple(c) for c in product(*(sorted(v) for _, v in sorted(parts.items())))]
+
+    def teacher_consecutive_limit(self, teacher_id: str) -> tuple[int | None, bool]:
+        t = self.teacher_by_id[teacher_id]
+        if t.consecutive_mode == "inherit":
+            return self.policy.teacher_max_consecutive, self.policy.teacher_max_consecutive_hard
+        if t.consecutive_mode == "off":
+            return None, False
+        return t.max_consecutive, t.consecutive_mode == "hard"
 
     def teacher_minimum(self, teacher_id: str) -> tuple[int | None, bool]:
         t = self.teacher_by_id[teacher_id]

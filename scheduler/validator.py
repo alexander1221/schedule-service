@@ -492,6 +492,7 @@ def validate(
     # преподаватели: окна, лимит в день, «приезд ради одной пары»
     for t in p.teachers:
         t_min, min_hard = p.teacher_minimum(t.id)
+        consecutive, required_run = p.teacher_consecutive_limit(t.id)
         for k in CYCLE_WEEKS:
             for d in days:
                 limit, limit_hard = p.teacher_limit(t.id, d)
@@ -500,6 +501,14 @@ def validate(
                 where = f"{t.name}, {DAY_NAMES[d]} ({WEEK_RU[k]})"
                 if idx:
                     add(Crit.TEACHER_GAPS, (idx[-1] - idx[0] + 1) - len(idx), f"Окна: {where}")
+                if consecutive is not None:
+                    excess = sum(idx[i] - idx[i - consecutive] == consecutive for i in range(consecutive, len(idx)))
+                    if excess:
+                        message = f"{where}: больше {consecutive} пар подряд"
+                        if required_run:
+                            hard(Violation("teacher_max_consec", message))
+                        else:
+                            add(Crit.TEACHER_MAX_CONSEC, excess, message)
                 if limit is not None and len(idx) > limit:
                     if limit_hard:
                         hard(Violation("teacher_max_day", f"{where}: {len(idx)} пар при максимуме {limit}"))

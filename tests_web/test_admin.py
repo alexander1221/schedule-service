@@ -80,6 +80,8 @@ def test_pref_grid_renders_and_saves(admin_client_ru, synthetic):
         "semester": av.semester_id,
         "submitted_at_0": "",
         "submitted_at_1": "",
+        "consecutive_mode": "hard",
+        "max_consecutive": "3",
         "minimum_mode": "soft",
         "onsite_minimum": "2",
         "mode_3": "hard",
@@ -106,10 +108,15 @@ def test_pref_grid_renders_and_saves(admin_client_ru, synthetic):
     av.refresh_from_db()
     assert av.weekday_limits == {"3": {"maximum": 4, "hard": True}, "4": {"maximum": None, "hard": False}}
     assert av.prefs == {"1-1": -2, "3-4": 2}
+    assert (av.consecutive_mode, av.max_consecutive) == ("hard", 3)
     assert (av.minimum_mode, av.onsite_minimum) == ("soft", 2)
     period = av.free_periods.get()
     assert (period.day, period.pair, period.from_week, period.required) == (3, 5, 9, True)
     assert 'name="maximum_3"' in html and 'name="mode_3"' in html
+    data["max_consecutive"] = ""
+    response = admin_client_ru.post(url, data)
+    assert response.status_code == 200 and "Укажите максимум пар подряд" in response.content.decode()
+    data["max_consecutive"] = "3"
     data["maximum_3"] = ""
     response = admin_client_ru.post(url, data)
     assert response.status_code == 200 and "Укажите максимум" in response.content.decode()

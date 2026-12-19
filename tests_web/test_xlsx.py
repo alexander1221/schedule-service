@@ -269,3 +269,22 @@ def test_weekday_limits_roundtrip_validation_and_legacy_import(synthetic):
     ws.delete_cols(mode, 2)
     assert import_references(sem, _save(wb), dry_run=False).ok
     assert build_problem(sem).teacher_limit(str(t.pk), 3) == (4, True)
+
+
+def test_consecutive_limit_roundtrip_and_old_workbook(synthetic):
+    sem = synthetic[0]
+    wb = _wb(export_references(sem))
+    ws = wb["Доступность"]
+    cols = {cell.value: cell.column for cell in ws[1]}
+    t = m.Teacher.objects.get(name=ws.cell(2, 1).value)
+    mode, limit = cols["Режим пар подряд"], cols["Максимум подряд"]
+    ws.cell(2, mode).value = "Желательно"
+    ws.cell(2, limit).value = 3
+    assert import_references(sem, _save(wb), dry_run=False).ok
+    out = _wb(export_references(sem))["Доступность"]
+    assert out.cell(2, mode).value == "Желательно" and out.cell(2, limit).value == 3
+    ws.cell(2, limit).value = 0
+    assert not import_references(sem, _save(wb), dry_run=False).ok
+    ws.delete_cols(mode, 2)
+    assert import_references(sem, _save(wb), dry_run=False).ok
+    assert build_problem(sem).teacher_consecutive_limit(str(t.pk)) == (3, False)

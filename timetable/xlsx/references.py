@@ -147,10 +147,11 @@ def export_references(sem: m.Semester | None) -> bytes:
         slots = _slot_titles(sem)
         limit_cols = _limit_columns(sem)
         labels = dict(m.TeacherAvailability.LIMIT_MODES)
+        individual = ["Режим пар подряд", "Максимум подряд", "Режим минимума", "Минимум на площадке"]
         write_header(
             ws,
-            ["ФИО", "Почта", *[t for t, _ in slots], *limit_cols, "Режим минимума", "Минимум на площадке"],
-            [30, 26, *[6] * len(slots), *[22] * len(limit_cols), 22, 24],
+            ["ФИО", "Почта", *[t for t, _ in slots], *limit_cols, *individual],
+            [30, 26, *[6] * len(slots), *[22] * len(limit_cols), 22, 22, 22, 24],
         )
         avail = {a.teacher_id: a for a in sem.availability.all()}
         for t in m.Teacher.objects.filter(active=True).order_by("name"):
@@ -162,6 +163,7 @@ def export_references(sem: m.Semester | None) -> bytes:
             for day in sem.days:
                 cells.append(labels[availability.limit_mode(day)])
                 cells.append(availability.weekday_limits.get(str(day), {}).get("maximum"))
+            cells.extend([availability.get_consecutive_mode_display(), availability.max_consecutive])
             ws.append([t.name, t.email or "", *cells, mode, availability.onsite_minimum])
         finish_sheet(ws)
 
@@ -563,6 +565,7 @@ def _availability(sem: m.Semester, ws: Worksheet, rep: ImportReport) -> None:
     slots = _slot_titles(sem)
     spec = {"ФИО": "name", "Почта": "email", **{t: sid for t, sid in slots}}
     spec.update({"Режим минимума": "mode", "Минимум на площадке": "minimum"})
+    spec.update({"Режим пар подряд": "consecutive_mode", "Максимум подряд": "max_consecutive"})
     spec.update(_limit_columns(sem))
     limit_modes = {norm(label): key for key, label in m.TeacherAvailability.LIMIT_MODES}
     modes = {norm(label): key for key, label in m.TeacherAvailability.MINIMUM_MODES}
@@ -608,6 +611,20 @@ def _availability(sem: m.Semester, ws: Worksheet, rep: ImportReport) -> None:
         updates: dict[str, Any] = {}
         if any(sid in cols for _, sid in slots):
             updates["prefs"] = prefs
+        label = norm(cell_str(g("consecutive_mode")))
+        if label or cell_str(g("max_consecutive")):
+            mode = limit_modes.get(label)
+            if not mode:
+                rep.errors.append(RowError(ws.title, rown, "Режим пар подряд", "укажите режим ограничения"))
+                continue
+            try:
+                maximum = parse_int(g("max_consecutive"), lo=1, hi=32767, required=mode in ("soft", "hard"))
+                if maximum is not None and mode in ("off", "inherit"):
+                    raise ValueError("для этого режима оставьте число пустым")
+            except (ValueError, OverflowError) as e:
+                rep.errors.append(RowError(ws.title, rown, "Максимум подряд", str(e)))
+                continue
+            updates.update(consecutive_mode=mode, max_consecutive=maximum)
         label = norm(cell_str(g("mode")))
         if label or cell_str(g("minimum")):
             mode = modes.get(label)

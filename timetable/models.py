@@ -105,6 +105,14 @@ class Semester(Timestamped):
         help_text="[уточнить] Пусто — без лимита",
     )
     teacher_max_per_day_hard = models.BooleanField("лимит преподавателя жёсткий", default=False)
+    teacher_max_consecutive = models.PositiveSmallIntegerField(
+        "максимум пар подряд у преподавателя",
+        null=True,
+        blank=True,
+        validators=[MinValueValidator(1)],
+        help_text="Пусто — без ограничения. Серию прерывает свободная пара.",
+    )
+    teacher_max_consecutive_hard = models.BooleanField("жёсткий максимум пар подряд у преподавателя", default=False)
     hours_per_pair = models.PositiveSmallIntegerField(
         "академических часов в паре", default=2, help_text="Для отчёта «часы к табелю»"
     )
@@ -369,6 +377,19 @@ class TeacherAvailability(models.Model):
         ("soft", "Желательно"),
         ("hard", "Обязательно"),
     )
+    consecutive_mode = models.CharField(
+        "режим ограничения пар подряд",
+        max_length=8,
+        choices=LIMIT_MODES,
+        default="inherit",
+    )
+    max_consecutive = models.PositiveSmallIntegerField(
+        "максимум пар подряд",
+        null=True,
+        blank=True,
+        validators=[MinValueValidator(1)],
+        help_text="Для «Желательно» и «Обязательно». Учитываются очные и онлайн-пары, включая соседние через обед.",
+    )
     minimum_mode = models.CharField(
         "минимум в день приезда",
         max_length=8,
@@ -385,10 +406,17 @@ class TeacherAvailability(models.Model):
 
     def clean(self) -> None:
         super().clean()
+        errors = {}
         if self.minimum_mode in ("soft", "hard") and self.onsite_minimum is None:
-            raise ValidationError({"onsite_minimum": "Укажите минимум пар на площадке."})
+            errors["onsite_minimum"] = "Укажите минимум пар на площадке."
         if self.minimum_mode in ("inherit", "off"):
             self.onsite_minimum = None
+        if self.consecutive_mode in ("soft", "hard") and self.max_consecutive is None:
+            errors["max_consecutive"] = "Укажите максимум пар подряд."
+        if self.consecutive_mode in ("inherit", "off"):
+            self.max_consecutive = None
+        if errors:
+            raise ValidationError(errors)
 
     class Meta:
         verbose_name = "доступность преподавателя"
