@@ -413,9 +413,7 @@ class _Builder:
                     if len(terms) == 2:
                         m.add(sum(terms) <= 1)
                     u.o[(s.id, k)] = sum(terms) if len(terms) > 1 else terms[0]
-                    if any(
-                        not p.period_allows(t, s.id, p.teaching_weeks(it), k) for it in u.items for t in it.teacher_ids
-                    ):
+                    if any(not p.teachers_allow(it, s.id, k) for it in (u.items if u.is_merged else u.items[:1])):
                         m.add(u.o[(s.id, k)] == 0)
             self._choose_format(u)
             # количество вхождений (с учётом альтернативы «объединено / раздельно»)
@@ -463,10 +461,11 @@ class _Builder:
             rooms = self.p.eligible_rooms(batch)
             for slot in u.allowed:
                 sid = slot.id
-                onsite = all(
-                    self.p.teacher_available(t, sid, Format.IN_PERSON) for it in batch for t in it.teacher_ids
-                ) and any(self.p.room_free(r, sid, self.p.late_ok(batch)) for r in rooms)
+                room_free = any(self.p.room_free(r, sid, self.p.late_ok(batch)) for r in rooms)
                 for k in CYCLE_WEEKS:
+                    onsite = room_free and all(
+                        self.p.teacher_available(t, sid, Format.IN_PERSON, k) for it in batch for t in it.teacher_ids
+                    )
                     remote = self.m.new_bool_var(f"remote[{u.id},{batch[0].id},{sid},{k}]")
                     self.m.add(remote <= u.o[sid, k])
                     if not onsite:
@@ -581,7 +580,7 @@ class _Builder:
                         expr = sum(terms) if terms else 0
                         if terms:
                             m.add(expr <= 1)
-                            c = cost.get(p.teacher_pref(t, s.id), 0)
+                            c = cost.get(p.teacher_pref(t, s.id, k), 0)
                             if c:
                                 self.crit[Crit.TEACHER_PREF].append(c * expr)
                         if s.id in p.teacher_by_id[t].prefer_free_from_week:

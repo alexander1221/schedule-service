@@ -50,6 +50,9 @@ T_SITES = "Площадки"
 BUSY_MARKS = {"x", "х", "да", "1", "+", "занята", "занято"}
 
 
+PARITY_FIELDS = {"odd_prefs": "Нечётная", "even_prefs": "Чётная"}
+
+
 def _slot_titles(sem: m.Semester) -> list[tuple[str, str]]:
     """[(заголовок «Пн 1», slot_id «1-1»), …] по сетке семестра."""
     return [(f"{DAY_NAMES[d]} {p}", f"{d}-{p}") for d in sem.days for p in sem.pair_numbers()]
@@ -149,14 +152,15 @@ def export_references(sem: m.Semester | None) -> bytes:
 
         ws = wb.create_sheet(T_AVAIL)
         slots = _slot_titles(sem)
+        parity_cols = [f"{label} {title}" for label in PARITY_FIELDS.values() for title, _ in slots]
         limit_cols = _limit_columns(sem)
         labels = dict(m.TeacherAvailability.LIMIT_MODES)
         individual = [label for pair in VISIT_COLUMNS.values() for label in pair]
         individual.extend(["Режим пар подряд", "Максимум подряд", "Режим минимума", "Минимум на площадке"])
         write_header(
             ws,
-            ["ФИО", "Почта", *[t for t, _ in slots], *limit_cols, *individual],
-            [30, 26, *[6] * len(slots), *[22] * len(limit_cols), *[24] * len(individual)],
+            ["ФИО", "Почта", *[t for t, _ in slots], *parity_cols, *limit_cols, *individual],
+            [30, 26, *[6] * len(slots), *[16] * len(parity_cols), *[22] * len(limit_cols), *[24] * len(individual)],
         )
         avail = {a.teacher_id: a for a in sem.availability.all()}
         for t in m.Teacher.objects.filter(active=True).order_by("name"):
@@ -164,6 +168,10 @@ def export_references(sem: m.Semester | None) -> bytes:
             prefs = availability.prefs or {}
             values = [prefs.get(sid, 0) for _, sid in slots]
             cells = ["онлайн" if v == PREF_ONLINE_ONLY else v or None for v in values]
+            for field in PARITY_FIELDS:
+                for _, sid in slots:
+                    override = getattr(availability, field).get(sid)
+                    cells.append("онлайн" if override == PREF_ONLINE_ONLY else override)
             mode = availability.get_minimum_mode_display()
             for day in sem.days:
                 cells.append(labels[availability.limit_mode(day)])
@@ -574,6 +582,8 @@ def _limit_columns(sem: m.Semester) -> dict[str, str]:
 def _availability(sem: m.Semester, ws: Worksheet, rep: ImportReport) -> None:
     slots = _slot_titles(sem)
     spec = {"ФИО": "name", "Почта": "email", **{t: sid for t, sid in slots}}
+    for field, label in PARITY_FIELDS.items():
+        spec.update({f"{label} {title}": f"{field}.{sid}" for title, sid in slots})
     spec.update({"Режим минимума": "mode", "Минимум на площадке": "minimum"})
     spec.update({"Режим пар подряд": "consecutive_mode", "Максимум подряд": "max_consecutive"})
     for field, (title, mode_title) in VISIT_COLUMNS.items():
@@ -602,28 +612,27 @@ def _availability(sem: m.Semester, ws: Worksheet, rep: ImportReport) -> None:
                 )
                 continue
             teacher = same[0]
-        prefs: dict[str, int] = {}
+        changes: dict[str, dict[str, int | None]] = {}
         bad = False
-        for title, sid in slots:
-            if sid not in cols:
-                continue
-            try:
-                raw = g(sid)
-                if norm(cell_str(raw)) in {"онлайн", "только онлайн"}:
-                    v = PREF_ONLINE_ONLY
-                else:
-                    v = parse_int(raw, lo=PREF_ONLINE_ONLY, hi=2)
-            except ValueError as e:
-                rep.errors.append(RowError(ws.title, rown, title, str(e)))
-                bad = True
-                continue
-            if v:
-                prefs[sid] = v
+        for field, prefix in {"prefs": "", **PARITY_FIELDS}.items():
+            for title, sid in slots:
+                key = sid if field == "prefs" else f"{field}.{sid}"
+                if key not in cols:
+                    continue
+                try:
+                    raw = g(key)
+                    if norm(cell_str(raw)) in {"онлайн", "только онлайн"}:
+                        v = PREF_ONLINE_ONLY
+                    else:
+                        v = parse_int(raw, lo=PREF_ONLINE_ONLY, hi=2)
+                except ValueError as e:
+                    rep.errors.append(RowError(ws.title, rown, f"{prefix} {title}".strip(), str(e)))
+                    bad = True
+                    continue
+                changes.setdefault(field, {})[sid] = v
         if bad:
             continue
         updates: dict[str, Any] = {}
-        if any(sid in cols for _, sid in slots):
-            updates["prefs"] = prefs
         label = norm(cell_str(g("consecutive_mode")))
         if label or cell_str(g("max_consecutive")):
             mode = limit_modes.get(label)
@@ -653,6 +662,14 @@ def _availability(sem: m.Semester, ws: Worksheet, rep: ImportReport) -> None:
                 continue
             updates.update(minimum_mode=mode, onsite_minimum=minimum)
         obj, created = m.TeacherAvailability.objects.get_or_create(teacher=teacher, semester=sem)
+        for field, entries in changes.items():
+            prefs = dict(getattr(obj, field))
+            for sid, value in entries.items():
+                if value is None or (field == "prefs" and value == 0):
+                    prefs.pop(sid, None)
+                else:
+                    prefs[sid] = value
+            updates[field] = prefs
         limits = obj.weekday_limits.copy()
         for day in sem.days:
             mode_label = norm(cell_str(g(f"mode_{day}")))

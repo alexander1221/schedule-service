@@ -29,13 +29,15 @@ interface Props {
   badItems?: Set<number>;
   /** режим пожеланий преподавателя: значения по клеткам и изменение */
   prefs?: Record<string, number> | null;
+  overrides?: Record<string, number>;
   savingPrefs?: boolean;
-  onPref?: (slots: string[], value: number) => void;
+  onPref?: (slots: string[], value: number | null) => void;
   onMove: (entry: GridEntry, day: number, pair: number, toDay: number, toPair: number) => void;
   onUndo: (entry: GridEntry, day: number, pair: number) => void;
 }
 
-export function ScheduleGrid({ grid, days, shown, readOnly, bad, badItems, prefs, savingPrefs, onPref, onMove, onUndo }: Props) {
+export function ScheduleGrid({ grid, days, shown, readOnly, bad, badItems, prefs, overrides, savingPrefs, onPref, onMove, onUndo }: Props) {
+  const parsePref = (value: string) => value === "inherit" ? null : Number(value);
   const options = [2, 1, 0, -1, -2, -3].map((v) => (
     <option key={v} value={v}>
       {v === -3 ? PREF_LABEL[v] : `${v > 0 ? "+" : ""}${v} ${PREF_LABEL[v]}`}
@@ -49,9 +51,10 @@ export function ScheduleGrid({ grid, days, shown, readOnly, bad, badItems, prefs
         disabled={savingPrefs}
         title={label}
         value=""
-        onChange={(e) => onPref(slots, Number(e.target.value))}
+        onChange={(e) => onPref(slots, parsePref(e.target.value))}
       >
         <option value="" disabled>{caption}</option>
+        {overrides && <option value="inherit">Общая</option>}
         {options}
       </select>
     );
@@ -100,7 +103,7 @@ export function ScheduleGrid({ grid, days, shown, readOnly, bad, badItems, prefs
                 const id = `${day}-${row.pair}`;
                 const items = shown[ri]?.[di] ?? [];
                 const problems = bad?.get(id);
-                const pref = prefs ? (prefs[id] ?? 0) : null;
+                const pref = prefs ? (overrides?.[id] ?? prefs[id] ?? 0) : null;
                 return (
                   <td
                     key={id}
@@ -126,11 +129,12 @@ export function ScheduleGrid({ grid, days, shown, readOnly, bad, badItems, prefs
                       <select
                         className="pref-select"
                         aria-label={`Пожелание: ${grid.days[di]}, ${row.pair}-я пара`}
-                        value={pref}
+                        value={overrides ? overrides[id] ?? "inherit" : pref}
                         disabled={!onPref || savingPrefs}
                         onClick={(e) => e.stopPropagation()}
-                        onChange={(e) => onPref?.([id], Number(e.target.value))}
+                        onChange={(e) => onPref?.([id], parsePref(e.target.value))}
                       >
+                        {overrides && <option value="inherit">Общая · {PREF_LABEL[prefs?.[id] ?? 0]}</option>}
                         {options}
                       </select>
                     )}

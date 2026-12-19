@@ -39,6 +39,27 @@ def test_teacher_online_availability_round_trip(synthetic):
     assert output["Доступность"].cell(2, 3).value == "онлайн"
 
 
+def test_parity_overrides_round_trip_and_old_sheet_preserves_exceptions(synthetic):
+    sem = synthetic[0]
+    wb = _wb(export_references(sem))
+    sheet = wb["Доступность"]
+    cols = {cell.value: cell.column for cell in sheet[1]}
+    odd, even = cols["Нечётная Пн 1"], cols["Чётная Пн 1"]
+    sheet.cell(2, 3).value = -2
+    sheet.cell(2, odd).value = 0
+    sheet.cell(2, even).value = "онлайн"
+    assert import_references(sem, _save(wb), dry_run=False).ok
+    sheet.delete_cols(odd, (even - odd) * 2)
+    assert import_references(sem, _save(wb), dry_run=False).ok
+    wb = _wb(export_references(sem))
+    sheet = wb["Доступность"]
+    assert sheet.cell(2, odd).value == 0
+    assert sheet.cell(2, even).value == "онлайн"
+    sheet.cell(2, odd).value = None
+    assert import_references(sem, _save(wb), dry_run=False).ok
+    assert _wb(export_references(sem))["Доступность"].cell(2, odd).value is None
+
+
 def test_workload_export_import_is_noop(synthetic):
     sem = synthetic[0]
     data = export_workload(sem)

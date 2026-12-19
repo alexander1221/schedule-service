@@ -104,19 +104,33 @@ def make_tools(api: ApiClient) -> list[ToolSpec]:
         p = api.get(f"/semesters/{semester_id}/teachers/{teacher_id}/prefs")
         marked = sorted(p["prefs"].items(), key=lambda kv: tuple(int(x) for x in kv[0].split("-")))
         head = f"{p['teacher']['name']}, семестр {semester_id}. Не указано — «всё равно»."
-        if not marked:
+        if not marked and not p.get("odd_prefs") and not p.get("even_prefs"):
             return head + " Пожеланий нет."
         body = [f"  {_slot(*(int(x) for x in k.split('-')))}: {v:+d} ({PREF[v]})" for k, v in marked]
+        for field, label in (("odd_prefs", "Нечётная"), ("even_prefs", "Чётная")):
+            for key, value in sorted(p.get(field, {}).items()):
+                body.append(f"{label} {_slot(*(int(x) for x in key.split('-')))}: {value:+d} ({PREF[value]})")
         return head + "\n" + "\n".join(body)
 
-    def set_teacher_wish(semester_id: int, teacher_id: int, day: int, pair: int, value: int) -> str:
+    def set_teacher_wish(
+        semester_id: int, teacher_id: int, day: int, pair: int, value: int, week: str = "both", reset: bool = False
+    ) -> str:
         """Записать пожелание преподавателя на один слот. day: 1=Пн … 6=Сб; pair: номер пары;
         value: −3 только онлайн, −2 нельзя, −1 нежелательно, 0 всё равно, 1 удобно, 2 очень удобно.
+        week: both — общая, odd или even — исключение. reset=True сбрасывает исключение.
         Решатель учтёт это при следующем расчёте (−2 — жёсткий запрет)."""
         _check_slot(day, pair)
         if value not in PREF:
             raise ApiError("value: нужно число от −3 до 2.")
-        p = api.patch(f"/semesters/{semester_id}/teachers/{teacher_id}/prefs", {"set": {f"{day}-{pair}": value}})
+        if week not in ("both", "odd", "even"):
+            raise ApiError("week: both, odd или even.")
+        key = f"{day}-{pair}"
+        payload = {"reset": [key]} if reset else {"set": {key: value}}
+        if week != "both":
+            payload["week"] = week
+        p = api.patch(f"/semesters/{semester_id}/teachers/{teacher_id}/prefs", payload)
+        if reset:
+            return f"Сброшено: {p['teacher']['name']}, {_slot(day, pair)} ({week})."
         return f"Записано: {p['teacher']['name']}, {_slot(day, pair)} — {value:+d} ({PREF[value]})."
 
     def lessons(semester_id: int, teacher_id: int | None = None, group_id: int | None = None) -> str:

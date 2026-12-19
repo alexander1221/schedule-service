@@ -14,6 +14,7 @@ from dataclasses import dataclass
 from typing import Any
 
 from .domain import (
+    CYCLE_WEEKS,
     DAY_NAMES,
     PREF_FORBIDDEN,
     Format,
@@ -39,11 +40,11 @@ def _iname(p: Problem, it: WorkloadItem) -> str:
     return f"«{d.name if d else it.discipline_id}» ({groups or it.id})"
 
 
-def _day_capacity(p: Problem, teacher: str, day: int, fmt: Format, consecutive: int | None) -> int:
+def _day_capacity(p: Problem, teacher: str, day: int, fmt: Format, week: Week, consecutive: int | None) -> int:
     # В каждом непрерывном отрезке пропускаем каждую (N+1)-ю доступную пару.
     count = streak = 0
     for slot in p.grid.day_slots(day):
-        if not p.teacher_available(teacher, slot.id, fmt) or streak == consecutive:
+        if not p.teacher_available(teacher, slot.id, fmt, week) or streak == consecutive:
             streak = 0
             continue
         count += 1
@@ -115,6 +116,8 @@ def precheck(p: Problem) -> list[Finding]:
                 "item_slots",
                 f"{name}: нужно {need_slots} разных слотов, с учётом ограничений доступно {len(allowed[it.id])}",
             )
+        elif it.weekly_count and sum(p.teachers_allow(it, s.id, Week.BOTH) for s in allowed[it.id]) < it.weekly_count:
+            err("weekly_slots", f"{name}: нет {it.weekly_count} общих слотов чётной и нечётной недель")
         if it.is_alt_week:
             if it.pairs_per_cycle % 2:
                 err(
@@ -122,7 +125,9 @@ def precheck(p: Problem) -> list[Finding]:
                     f"{name}: схема «через неделю» ставит пары по две подряд — нужно чётное число "
                     f"пар за цикл, указано {it.pairs_per_cycle}",
                 )
-            elif not _has_adjacent_pair(p, allowed[it.id]):
+            elif not any(
+                _has_adjacent_pair(p, [s for s in allowed[it.id] if p.teachers_allow(it, s.id, k)]) for k in CYCLE_WEEKS
+            ):
                 err("alt_no_pair", f"{name}: схема «через неделю» — нет ни одной пары соседних слотов без «не могу»")
         elif it.double and (it.weekly_count < 2 or it.weekly_count % 2):
             err("double", f"{name}: сдвоенная пара требует чётного числа еженедельных вхождений (≥ 2)")
@@ -228,41 +233,46 @@ def precheck(p: Problem) -> list[Finding]:
             continue
         consecutive, required_run = p.teacher_consecutive_limit(t.id)
         bound = consecutive if required_run else None
-        free_by_day = {d: _day_capacity(p, t.id, d, Format.ONLINE, bound) for d in p.grid.days}
-        onsite_by_day = {d: _day_capacity(p, t.id, d, Format.IN_PERSON, bound) for d in p.grid.days}
-        avail = sum(p.teacher_available(t.id, s.id, Format.ONLINE) for s in slots)
-        for day in free_by_day:
+        free = {k: {d: _day_capacity(p, t.id, d, Format.ONLINE, k, bound) for d in p.grid.days} for k in CYCLE_WEEKS}
+        onsite = {
+            k: {d: _day_capacity(p, t.id, d, Format.IN_PERSON, k, bound) for d in p.grid.days} for k in CYCLE_WEEKS
+        }
+        avail = sum(p.teacher_available(t.id, s.id, Format.ONLINE, k) for s in slots for k in CYCLE_WEEKS)
+        for day in p.grid.days:
             limit, hard = p.teacher_limit(t.id, day)
             if hard and limit is not None:
-                free_by_day[day] = min(free_by_day[day], limit)
-                onsite_by_day[day] = min(onsite_by_day[day], limit)
-        cap = sum(free_by_day.values())
-        if load > 2 * cap:
+                for k in CYCLE_WEEKS:
+                    free[k][day] = min(free[k][day], limit)
+                    onsite[k][day] = min(onsite[k][day], limit)
+        odd_cap, even_cap = (sum(free[k].values()) for k in CYCLE_WEEKS)
+        cap = odd_cap + even_cap
+        if load > cap:
             extra = " с учётом дневных лимитов" if cap < avail else ""
             if bound is not None and cap < avail:
                 extra += f", максимум {bound} пар подряд"
+            split = f"по {odd_cap} в неделю" if odd_cap == even_cap else f"нечётная {odd_cap}, чётная {even_cap}"
             err(
                 "teacher_capacity",
-                f"У {t.name} {load} пар за двухнедельный цикл, а доступных слотов {2 * cap} (по {cap} в неделю{extra})",
+                f"У {t.name} {load} пар за двухнедельный цикл, а доступных слотов {cap} ({split}{extra})",
             )
-        onsite_cap = sum(onsite_by_day.values())
+        onsite_cap = sum(sum(days.values()) for days in onsite.values())
         low, high = t.min_visit_days, t.max_visit_days
         if low is not None and high is not None and low > high:
             err("visit_range", f"У {t.name} минимум дней приезда {low} больше максимума {high}")
         if high is not None and t.max_visit_days_hard:
-            visit_cap = sum(sorted(onsite_by_day.values(), reverse=True)[:high])
-            if onsite_load[t.id] > 2 * visit_cap:
+            visit_cap = sum(sum(sorted(days.values(), reverse=True)[:high]) for days in onsite.values())
+            if onsite_load[t.id] > visit_cap:
                 err(
                     "teacher_max_visits",
                     f"У {t.name} за цикл {onsite_load[t.id]} очных пар, за {high} дн. в неделю "
-                    f"можно разместить не более {2 * visit_cap} за цикл",
+                    f"можно разместить не более {visit_cap} за цикл",
                 )
         if low is not None and t.min_visit_days_hard:
             for number, active in p.visit_periods(t):
                 lessons = [p.item_by_id[i] for i in active]
                 if not any(it.weekly_count for it in lessons):
                     continue
-                available_days = sum(v > 0 for v in free_by_day.values())
+                available_days = sum(v > 0 for v in free[p.week_parity(number)].values())
                 upper = min(available_days, sum(it.weekly_count + it.blink_count for it in lessons))
                 if upper < low:
                     err(
@@ -274,28 +284,28 @@ def precheck(p: Problem) -> list[Finding]:
         if min_hard and minimum and minimum > 1 and onsite_load[t.id]:
             # Дистанционная пара с бронью аудитории тоже считается приездом.
             has_booking = any(it.teacher_in_room and t.id in it.teacher_ids for it in p.items)
-            possible = free_by_day if has_booking else onsite_by_day
-            best_day = max(possible.values(), default=0)
+            possible = free if has_booking else onsite
+            best_day = max((v for days in possible.values() for v in days.values()), default=0)
             if best_day < minimum:
                 err(
                     "teacher_min_day",
                     f"У {t.name} обязательный минимум {minimum} пар на площадке, доступно не более {best_day} в день",
                 )
-        if onsite_cap < cap and onsite_load[t.id] > 2 * onsite_cap:
+        if onsite_cap < cap and onsite_load[t.id] > onsite_cap:
             err(
                 "teacher_onsite_capacity",
-                f"У {t.name} очных пар за цикл: {onsite_load[t.id]}, доступно: {2 * onsite_cap}",
+                f"У {t.name} очных пар за цикл: {onsite_load[t.id]}, доступно: {onsite_cap}",
             )
-        elif load <= 2 * cap and load > 2 * avail - 2 and avail:
+        elif load <= cap and load > avail - 2 and avail:
             warn(
                 "teacher_tight",
-                f"У {t.name} почти не осталось свободы: {load} пар за цикл на {2 * avail} доступных слотов",
+                f"У {t.name} почти не осталось свободы: {load} пар за цикл на {avail} доступных слотов",
             )
 
     # ---------------------------------------------------- группы (по «клеткам» студентов)
     for g in p.groups:
         lim = p.course_by_num[g.course].limits if g.course in p.course_by_num else None
-        free_by_day = defaultdict(int)
+        free_by_day: dict[int, int] = defaultdict(int)
         for s in slots:
             if p.group_pref(g.id, s.id) > PREF_FORBIDDEN:
                 free_by_day[s.day] += 1
@@ -371,7 +381,7 @@ def precheck(p: Problem) -> list[Finding]:
                 f"Закрепление {name} → {where}: площадка к концу этой пары закрыта"
                 + ("" if it.may_end_early else " — если занятие можно закончить раньше, отметьте это у него"),
             )
-        elif slot not in allowed[it.id]:
+        elif slot not in allowed[it.id] or not p.teachers_allow(it, slot.id, pin.week):
             err("pin_forbidden", f"Закрепление {name} → {where}: слот недоступен для этого занятия")
         key = (pin.item_id, pin.week, pin.slot_id)
         if key in seen_pin:
@@ -403,11 +413,7 @@ def _joint_capacity(p: Problem, allowed: dict[str, list[Slot]]) -> list[Finding]
             if not p.active_in_week(it, number):
                 continue
             parity = p.week_parity(number)
-            options = [
-                f"{number}/{slot.id}"
-                for slot in allowed[it.id]
-                if all(p.period_allows(t, slot.id, p.teaching_weeks(it), parity) for t in it.teacher_ids)
-            ]
+            options = [f"{number}/{slot.id}" for slot in allowed[it.id] if p.teachers_allow(it, slot.id, parity)]
             weeks.append(options)
             rows.extend([options] * it.weekly_count)
         if len(weeks) == 2:

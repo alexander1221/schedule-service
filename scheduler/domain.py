@@ -250,7 +250,7 @@ class Teacher:
     id: str
     name: str
     email: str = ""
-    prefs: dict[str, int] = field(default_factory=dict)  # одна сетка на обе недели
+    prefs: dict[str, int] = field(default_factory=dict)  # общие значения на обе недели
     max_per_day: int | None = None  # None -> Policy.teacher_max_per_day
     max_per_day_hard: bool = False
     #: Оборудование, без которого преподаватель не может вести (жёстко, для всех его занятий
@@ -269,6 +269,8 @@ class Teacher:
     min_visit_days_hard: bool = False
     max_visit_days: int | None = None
     max_visit_days_hard: bool = False
+    odd_prefs: dict[str, int] = field(default_factory=dict)
+    even_prefs: dict[str, int] = field(default_factory=dict)
 
 
 @dataclass
@@ -631,8 +633,13 @@ class Problem:
         course = self.course_by_num.get(g.course)
         return course.prefs.get(sid, 0) if course else 0
 
-    def teacher_pref(self, teacher_id: str, sid: str) -> int:
-        return self.teacher_by_id[teacher_id].prefs.get(sid, 0)
+    def teacher_pref(self, teacher_id: str, sid: str, week: Week = Week.BOTH) -> int:
+        teacher = self.teacher_by_id[teacher_id]
+        common = teacher.prefs.get(sid, 0)
+        if week is Week.BOTH:
+            return common
+        overrides = teacher.odd_prefs if week is Week.ODD else teacher.even_prefs
+        return overrides.get(sid, common)
 
     def group_cells(self, group_id: str) -> list[tuple[str, ...]]:
         """«Клетки» студентов группы: декартово произведение делений на подгруппы.
@@ -734,30 +741,32 @@ class Problem:
         end = self.semester.final_week
         return (end is not None and end < first_affected) or (duration is not None and duration < first_affected)
 
-    def teacher_available(self, teacher_id: str, sid: str, fmt: Format) -> bool:
-        value = self.teacher_pref(teacher_id, sid)
+    def teacher_available(self, teacher_id: str, sid: str, fmt: Format, week: Week) -> bool:
+        value = self.teacher_pref(teacher_id, sid, week)
         return value > PREF_FORBIDDEN or (value == PREF_ONLINE_ONLY and fmt is Format.ONLINE)
+
+    def teachers_allow(self, item: WorkloadItem, sid: str, week: Week) -> bool:
+        block = self.block_of_item.get(item.id)
+        members = [self.item_by_id[i] for i in block.item_ids] if block else [item]
+        return all(
+            self.teacher_available(t, sid, Format.ONLINE if it.allow_online else it.format, k)
+            and self.period_allows(t, sid, self.teaching_weeks(it), k)
+            for k in weeks_of(week)
+            for it in members
+            for t in it.teacher_ids
+        )
 
     def allowed_slots(self, item: WorkloadItem) -> list[Slot]:
         """Слоты, допустимые по формату, доступности участников и аудиторий."""
         groups = self.item_groups(item)
         block = self.block_of_item.get(item.id)
         room_items = [self.item_by_id[i] for i in block.item_ids] if block is not None else [item]
-        requirements = {
-            (t, Format.ONLINE if it.allow_online else it.format, self.teaching_weeks(it))
-            for it in room_items
-            for t in it.teacher_ids
-        }
         eligible = [
             (it.may_end_early, self.eligible_rooms([it])) for it in room_items if it.needs_room and not it.allow_online
         ]
         out = []
         for s in self.slots:
-            if any(
-                not self.teacher_available(t, s.id, fmt)
-                or not any(self.period_allows(t, s.id, duration, k) for k in CYCLE_WEEKS)
-                for t, fmt, duration in requirements
-            ):
+            if not any(self.teachers_allow(item, s.id, k) for k in CYCLE_WEEKS):
                 continue
             if any(self.group_pref(g, s.id) <= PREF_FORBIDDEN for g in groups):
                 continue

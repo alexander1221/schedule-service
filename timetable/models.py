@@ -343,7 +343,7 @@ class Teacher(models.Model):
 
 
 class TeacherAvailability(models.Model):
-    """Сетка доступности преподавателя на семестр (одна на обе недели)."""
+    """Сетка доступности преподавателя на семестр с исключениями по чётности."""
 
     teacher = models.ForeignKey(
         Teacher, on_delete=models.CASCADE, related_name="availability", verbose_name="преподаватель"
@@ -353,6 +353,20 @@ class TeacherAvailability(models.Model):
     )
     prefs = models.JSONField(
         "Доступность по парам", default=default_pref_grid, blank=True, validators=[validate_teacher_pref_grid]
+    )
+    odd_prefs = models.JSONField(
+        "Нечётная неделя",
+        default=default_pref_grid,
+        blank=True,
+        validators=[validate_teacher_pref_grid],
+        help_text="Общая — использовать общую сетку. Любая оценка, включая 0, заменяет её только на этой неделе.",
+    )
+    even_prefs = models.JSONField(
+        "Чётная неделя",
+        default=default_pref_grid,
+        blank=True,
+        validators=[validate_teacher_pref_grid],
+        help_text="Общая — использовать общую сетку. Любая оценка, включая 0, заменяет её только на этой неделе.",
     )
     submitted_at = models.DateTimeField("заполнено", null=True, blank=True)
     LIMIT_MODES = (

@@ -163,6 +163,8 @@ def _prefs_out(sem: m.Semester, t: m.Teacher, av: m.TeacherAvailability | None) 
         teacher=s.Ref(id=t.pk, name=t.name),
         semester_id=sem.pk,
         prefs=dict(av.prefs) if av else {},
+        odd_prefs=dict(av.odd_prefs) if av else {},
+        even_prefs=dict(av.even_prefs) if av else {},
         days=sem.days,
         pairs=sem.pair_numbers(),
         submitted_at=av.submitted_at if av else None,
@@ -195,18 +197,20 @@ def teacher_prefs_patch(request: HttpRequest, sem_id: int, teacher_id: int, body
         raise HttpError(400, f"Допустимы −2…+2 и −3 (только онлайн): {', '.join(bad_v)}")
     with transaction.atomic():
         av, _ = m.TeacherAvailability.objects.select_for_update().get_or_create(semester=sem, teacher=t)
-        prefs = dict(av.prefs or {})
+        field = {"both": "prefs", "odd": "odd_prefs", "even": "even_prefs"}[body.week]
+        prefs = dict(getattr(av, field))
         for k in body.reset:
             prefs.pop(k, None)
         for k, v in body.set.items():
-            if v:
+            if v or body.week != "both":
                 prefs[k] = v
             else:
                 prefs.pop(k, None)
-        av.prefs = prefs
-        av.save(update_fields=["prefs"])
+        setattr(av, field, prefs)
+        av.save(update_fields=[field])
         changes = [f"{k}: {v:+d}" for k, v in body.set.items()] + [f"{k}: сброс" for k in body.reset]
-        log_change(request, av, "Пожелания " + ", ".join(changes))
+        suffix = {"both": "", "odd": " (нечётная неделя)", "even": " (чётная неделя)"}[body.week]
+        log_change(request, av, f"Пожелания{suffix} " + ", ".join(changes))
     return _prefs_out(sem, t, av)
 
 

@@ -106,10 +106,15 @@ def test_pref_grid_renders_and_saves(admin_client_ru, synthetic):
     )
     data["prefs__1-1"] = "-2"
     data["prefs__3-4"] = "2"
+    data["odd_prefs__1-1"] = "0"
+    data["even_prefs__1-1"] = "inherit"
+    data["even_prefs__3-4"] = "-3"
     r = admin_client_ru.post(url, data)
     assert r.status_code == 302, r.content.decode()[:2000]
     av.refresh_from_db()
     assert av.weekday_limits == {"3": {"maximum": 4, "hard": True}, "4": {"maximum": None, "hard": False}}
+    assert av.odd_prefs == {"1-1": 0}
+    assert av.even_prefs == {"3-4": -3}
     assert av.prefs == {"1-1": -2, "3-4": 2}
     assert (av.min_visit_days, av.min_visit_days_hard) == (2, False)
     assert (av.max_visit_days, av.max_visit_days_hard) == (3, True)
