@@ -22,7 +22,7 @@ from django.core.exceptions import ValidationError
 from django.core.validators import MaxValueValidator, MinValueValidator
 from django.db import models, transaction
 
-from scheduler.domain import DAY_NAMES, DEFAULT_PAIRS, PREF_ONLINE_ONLY
+from scheduler.domain import DAY_NAMES, DEFAULT_PAIRS, PREF_ONLINE_ONLY, room_has_pc, room_type_allowed
 
 
 def default_pref_grid() -> dict[str, int]:
@@ -660,6 +660,27 @@ class WorkloadItem(Timestamped):
         AUTO = "auto", "обычная: каждую неделю (+ мигающая при нечётном числе)"
         ALT_WEEK = "alt_week", "через неделю: все пары в одну неделю, по две подряд"
 
+    class PcPolicy(models.TextChoices):
+        ANY = "any", "Без ограничений"
+        FORBID = "forbid", "Запретить аудитории с ПК"
+        PREFER = "prefer_without", "Предпочесть аудиторию без ПК"
+
+    required_room = models.ForeignKey(
+        Room,
+        on_delete=models.PROTECT,
+        null=True,
+        blank=True,
+        verbose_name="обязательная аудитория",
+        help_text="Время подбирается с учётом доступности этой аудитории.",
+    )
+    pc_policy = models.CharField("аудитории с ПК", max_length=16, choices=PcPolicy.choices, default=PcPolicy.ANY)
+    department = models.CharField(
+        "кафедра занятия",
+        max_length=100,
+        blank=True,
+        help_text="Например, Кино. Пусто — использовать кафедру дисциплины.",
+    )
+
     class Planning(models.TextChoices):
         AUTO = "auto", "решатель"
         MANUAL = "manual", "вручную"
@@ -779,6 +800,19 @@ class WorkloadItem(Timestamped):
 
     def clean(self) -> None:
         errors: dict[str, str] = {}
+        if self.required_room_id:
+            if self.allow_online or (self.format == self.Format.ONLINE and not self.teacher_in_room):
+                errors["required_room"] = "Обязательная аудитория требует занятия на площадке без перехода в онлайн"
+            elif room := Room.objects.filter(pk=self.required_room_id).first():
+                required_type = self.room_type.code if self.room_type_id else None
+                if not room.active or not room_type_allowed(required_type, room.room_type.code, self.pc_policy):
+                    errors["required_room"] = "Обязательная аудитория неактивна или не соответствует типу"
+                if self.pc_policy == self.PcPolicy.FORBID and room_has_pc(
+                    room.room_type.code, room.equipment.values_list("code", flat=True)
+                ):
+                    errors["required_room"] = "Обязательная аудитория оснащена ПК, но ПК запрещены"
+        if self.format == self.Format.ONLINE and not self.teacher_in_room and self.pc_policy != self.PcPolicy.ANY:
+            errors["pc_policy"] = "Для онлайн-занятия без брони аудитории правило ПК неприменимо"
         if self.format == self.Format.IN_PERSON and not self.room_type_id:
             errors["room_type"] = "Очному занятию нужен тип аудитории"
         if self.allow_online and self.format != self.Format.IN_PERSON:

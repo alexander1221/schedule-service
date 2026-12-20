@@ -97,6 +97,9 @@ COLUMNS: dict[str, tuple[str, int, str]] = {
     "merge": ("Объединение", 18, "Название допустимого объединения (одинаковое у объединяемых строк)."),
     "label": ("Подпись", 10, "Короткая подпись, например уровень «B1»."),
     "comment": ("Комментарий", 30, "Любой текст."),
+    "required_room": ("Обязательная аудитория", 24, "Точное название кабинета без фиксации времени."),
+    "pc_policy": ("Правило ПК", 25, "any — без ограничений, forbid — запрет, prefer_without — предпочтительно без ПК."),
+    "department": ("Кафедра занятия", 20, "Пусто — кафедра дисциплины."),
 }
 REQUIRED = ["discipline", "teachers", "pairs"]
 
@@ -192,7 +195,7 @@ def export_workload(sem: m.Semester) -> bytes:
     teacher_label = _teacher_labels()
     items = (
         m.WorkloadItem.objects.filter(semester=sem)
-        .select_related("discipline", "room_type", "sync_block", "merge_group")
+        .select_related("discipline", "required_room", "room_type", "sync_block", "merge_group")
         .prefetch_related("teachers", "groups", "subgroups__group", "pins__room")
         .order_by("discipline__name", "id")
     )
@@ -213,6 +216,9 @@ def export_workload(sem: m.Semester) -> bytes:
             "teacher_in_room": "да" if it.teacher_in_room else "нет",
             "planning": PLANNING_OUT[it.planning],
             "teaching_weeks": it.teaching_weeks,
+            "required_room": it.required_room.name if it.required_room else "",
+            "pc_policy": it.pc_policy,
+            "department": it.department,
             "end_early": "да" if it.may_end_early else "нет",
             "pins": format_pins(list(it.pins.all())),
             "double": "да" if it.double else "нет",
@@ -545,6 +551,15 @@ def _import_row(
     double = safe("double", parse_bool) if "double" in cols else False
     # новые колонки (0.3.0): если колонки в файле нет (старый шаблон) — значение элемента не трогаем
     extra: dict[str, Any] = {}
+    if "required_room" in cols:
+        title = cell_str(get("required_room"))
+        extra["required_room"] = lk.rooms.get(norm(title)) if title else None
+        if title and not extra["required_room"]:
+            err("required_room", f"Аудитория «{title}» не найдена")
+    if "pc_policy" in cols:
+        extra["pc_policy"] = cell_str(get("pc_policy")) or "any"
+    if "department" in cols:
+        extra["department"] = cell_str(get("department"))
     if "week_pattern" in cols and cell_str(get("week_pattern")):
         extra["week_pattern"] = WEEK_IN.get(norm(get("week_pattern")), "")
         if not extra["week_pattern"]:
@@ -618,6 +633,9 @@ def _import_row(
                 (
                     COLUMNS[k][0]
                     for k, f in (
+                        ("required_room", "required_room"),
+                        ("pc_policy", "pc_policy"),
+                        ("department", "department"),
                         ("room_type", "room_type"),
                         ("merge", "merge_group"),
                         ("block", "sync_block"),
@@ -663,6 +681,9 @@ def _snapshot(it: m.WorkloadItem) -> tuple[Any, ...]:
         it.format,
         it.allow_online,
         it.room_type_id,
+        it.required_room_id,
+        it.pc_policy,
+        it.department,
         it.headcount,
         it.double,
         it.week_pattern,

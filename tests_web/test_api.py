@@ -1423,3 +1423,64 @@ def test_scope_preview_respects_read_permissions(synthetic):
     client = Client()
     client.force_login(user)
     assert jpost(client, f"{API}/semesters/{synthetic[0].pk}/runs/preview").json()["scope"] is None
+
+
+def test_room_rules_across_clients_and_moves(api, dispatcher, local_transport, monkeypatch, capsys):
+    import json
+
+    from mcp_server.client import ApiClient, ApiError
+    from mcp_server.service_cli import main
+    from mcp_server.tools import make_tools
+    from scheduler.domain import Assignment, Schedule, Week
+    from tests.helpers import add_item, tiny
+    from timetable.services.problem import build_problem, import_problem
+
+    p = tiny()
+    p.rooms[1].equipment = ["pc"]
+    p.disciplines[0].department = "ПиУП"
+    add_item(p, "x")
+    sem, ids = import_problem(p, "Проверка")
+    item = ids.items["x"]
+    catalog = f"{API}/semesters/{sem.pk}/room-rules"
+    path = f"{catalog}/{item}"
+    _, token = ApiToken.issue(dispatcher, "проверка")
+    tools = {t.name: t.fn for t in make_tools(ApiClient(local_transport, token))}
+    monkeypatch.setenv("RASPISANIE_TOKEN", token)
+    cli = ["--server", local_transport, "--json"]
+    rule = dict(required_room_id=ids.rooms["r1"], pc_policy="forbid", department="Кино")
+    saved = json.loads(tools["set_room_rule"](sem.pk, item, **rule))
+    data = api.get(catalog).json()
+    assert data["items"] == [saved]
+    assert saved["department"] == "Кино" and saved["inherited_department"] == "ПиУП"
+    assert [r["has_pc"] for r in data["rooms"]] == [False, True]
+    assert json.loads(tools["room_rules"](sem.pk)) == data
+    capsys.readouterr()
+    assert main([*cli, "room-rules", str(sem.pk)]) == 0
+    assert json.loads(capsys.readouterr().out) == data
+    change = [*cli, "set-room-rule", str(sem.pk), str(item)]
+    bad = {**rule, "required_room_id": ids.rooms["r2"]}
+    assert jpatch(api, path, bad).status_code == 400
+    assert main([*change, json.dumps(bad)]) == 1
+    with pytest.raises(ApiError):
+        tools["set_room_rule"](sem.pk, item, **bad)
+    assert api.get(catalog).json() == data
+    assert jpatch(api, path, {**rule, "pc_policy": "other"}).status_code == 422
+    assert jpatch(api, path, {**rule, "required_room_id": 999999}).status_code == 400
+    problem = build_problem(sem)
+    assert problem.item_department(problem.items[0]) == "Кино"
+    sched = Schedule([Assignment(str(item), Week.BOTH, "1-1", str(ids.rooms["r1"]))])
+    variant = save_variant(sem, problem, sched, "Кабинет")
+    moves = {"moves": [dict(item_id=item, day=1, pair=1, to_day=1, to_pair=2, to_room_id=ids.rooms["r2"])]}
+    base = f"{API}/variants/{variant.pk}"
+    report = jpost(api, base + "/check", moves).json()
+    assert {"required_room", "pc_forbidden"} <= {v["code"] for v in report["hard"]}
+    assert jpost(api, base + "/rebuild", moves).status_code == 400
+    assert not sem.runs.exists() and not m.Pin.objects.filter(item_id=item).exists()
+    reset = dict(required_room_id=None, pc_policy="any", department="")
+    capsys.readouterr()
+    assert main([*change, json.dumps(reset)]) == 0
+    assert json.loads(capsys.readouterr().out) == api.get(catalog).json()["items"][0]
+    assert not jpost(api, base + "/check", moves).json()["ok"]
+    sem.status = m.Semester.Status.ARCHIVED
+    sem.save()
+    assert jpatch(api, path, rule).status_code == 400

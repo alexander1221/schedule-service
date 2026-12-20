@@ -459,3 +459,26 @@ class ScenarioOut(Schema):
 class ScenarioHistory(ScenarioOut):
     runs: list[RunOut]
     changed_run_ids: list[int]
+
+
+class RoomRuleIn(Schema, extra="forbid"):
+    required_room_id: Annotated[int, Field(strict=True, ge=1)] | None
+    pc_policy: Literal["any", "forbid", "prefer_without"]
+    department: str = Field(max_length=100)
+
+
+class RoomRuleOut(RoomRuleIn):
+    id: int
+    discipline: str
+    groups: list[str]
+    inherited_department: str
+
+
+class RoomChoice(Ref):
+    active: bool
+    has_pc: bool
+
+
+class RoomRules(Schema):
+    items: list[RoomRuleOut]
+    rooms: list[RoomChoice]

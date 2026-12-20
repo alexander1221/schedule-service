@@ -44,11 +44,7 @@ def teacher_rules(p: Problem, key: str) -> TeacherRules:
     teacher = p.teacher_by_id[key]
     denied = teacher.forbid_allowances
     departments = sorted(
-        {
-            d.department
-            for it in p.items
-            if key in it.teacher_ids and (d := p.discipline_by_id.get(it.discipline_id)) and d.department
-        }
+        {department for it in p.items if key in it.teacher_ids and (department := p.item_department(it))}
     )
     bounds = []
     for rule in (*tl.DAILY, *tl.WEEKLY):

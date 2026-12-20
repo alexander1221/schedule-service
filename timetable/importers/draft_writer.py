@@ -15,6 +15,7 @@ from .current_schedule import (
     DEFAULT_CAPACITY,
     DEFAULT_GROUP_SIZE,
     EQUIPMENT_NAMES,
+    FIXED_ROOM_EVENTS,
     PROPERTY_EQUIPMENT,
     PROPERTY_TYPE,
     SCHOOL_ROOM,
@@ -140,7 +141,11 @@ def workload_xlsx(d: Draft, items: list[DraftItem], blocks: dict[str, list[str]]
     keys = list(COLUMNS)
     write_header(ws, [COLUMNS[k][0] for k in keys], [COLUMNS[k][1] for k in keys])
     for it in items:
+        departments = {d.groups[g]["department"] for g in (blocks.get(it.block) or it.groups) if g in d.groups}
         row = {
+            "department": next(iter(departments)) if len(departments) == 1 else "",
+            "required_room": FIXED_ROOM_EVENTS.get(it.discipline.strip().lower(), ""),
+            "pc_policy": "any",
             "id": None,
             "discipline": it.discipline,
             "kind": KIND_OUT["practice"],

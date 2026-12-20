@@ -10,6 +10,7 @@ from typing import Any
 
 from django.contrib.admin.models import ADDITION, DELETION
 from django.contrib.admin.views.decorators import staff_member_required
+from django.core.exceptions import ValidationError
 from django.db import IntegrityError, transaction
 from django.db.models import Count, Prefetch, Q
 from django.http import Http404, HttpRequest
@@ -22,7 +23,7 @@ from scheduler.compare import diff_schedules
 from scheduler.criteria import LABELS, PRESETS, ROOM_STAGE_CRITS
 from scheduler.criteria import Crit as CritEnum
 from scheduler.departures import departures
-from scheduler.domain import PREF_ONLINE_ONLY, Assignment, Schedule, Week
+from scheduler.domain import PREF_ONLINE_ONLY, Assignment, Schedule, Week, room_has_pc
 from scheduler.gaps import reviewed_gaps
 from scheduler.precheck import precheck
 from scheduler.rule_catalog import TeacherRules, teacher_rules
@@ -856,3 +857,61 @@ def scenario_start(request: HttpRequest, scenario_id: int):  # type: ignore[no-u
         return Status(409, s.Conflict(detail=str(e), active_run_id=e.active.pk if e.active else None))
     log_change(request, run, "Запущен сценарий", ADDITION)
     return Status(201, _run_out(run))
+
+
+def _room_rule(item: m.WorkloadItem) -> s.RoomRuleOut:
+    return s.RoomRuleOut(
+        id=item.pk,
+        discipline=item.discipline.name,
+        groups=sorted(g.name for g in item.groups.all()),
+        required_room_id=item.required_room_id,
+        pc_policy=item.pc_policy,
+        department=item.department,
+        inherited_department=item.discipline.department.name if item.discipline.department else "",
+    )
+
+
+@api.get("/semesters/{sem_id}/room-rules", response=s.RoomRules, summary="Аудитории и правила занятий")
+def room_rules(request: HttpRequest, sem_id: int) -> s.RoomRules:
+    require(request, "timetable.view_workloaditem", "timetable.view_room")
+    sem = get_object_or_404(m.Semester, pk=sem_id)
+    items = (
+        m.WorkloadItem.objects.filter(semester=sem)
+        .select_related("discipline__department")
+        .prefetch_related("groups")
+        .order_by("pk")
+    )
+    return s.RoomRules(
+        items=[_room_rule(item) for item in items],
+        rooms=[
+            s.RoomChoice(
+                id=r.pk,
+                name=r.name,
+                active=r.active,
+                has_pc=room_has_pc(r.room_type.code, (e.code for e in r.equipment.all())),
+            )
+            for r in m.Room.objects.select_related("room_type").prefetch_related("equipment").order_by("name")
+        ],
+    )
+
+
+@api.patch(
+    "/semesters/{sem_id}/room-rules/{item_id}", response=s.RoomRuleOut, summary="Заменить правила аудитории занятия"
+)
+def set_room_rule(request: HttpRequest, sem_id: int, item_id: int, body: s.RoomRuleIn) -> s.RoomRuleOut:
+    require(request, "timetable.view_workloaditem", "timetable.view_room", "timetable.change_workloaditem")
+    with transaction.atomic():
+        sem = get_object_or_404(m.Semester.objects.select_for_update(), pk=sem_id)
+        if sem.status == m.Semester.Status.ARCHIVED:
+            raise HttpError(400, "Семестр в архиве")
+        item = get_object_or_404(m.WorkloadItem.objects.select_for_update(), pk=item_id, semester=sem)
+        item.required_room_id = body.required_room_id
+        item.pc_policy = body.pc_policy
+        item.department = body.department.strip()
+        try:
+            item.full_clean()
+        except ValidationError as exc:
+            raise HttpError(400, "; ".join(exc.messages)) from exc
+        item.save()
+        log_change(request, item, "Изменены правила аудитории и кафедра занятия")
+        return _room_rule(item)

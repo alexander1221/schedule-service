@@ -35,6 +35,8 @@ EXPECTED = {
     "pin_lesson",
     "unpin_lesson",
     "check_semester",
+    "room_rules",
+    "set_room_rule",
     "teacher_rules",
     "scenarios",
     "scenario_history",
@@ -81,6 +83,10 @@ class FakeApi(BaseHTTPRequestHandler):
         if self.headers.get("Authorization") != f"Bearer {TOKEN}":
             return self._send(401, {"detail": "Unauthorized"})
         p = self.path
+        if (method, p) == ("GET", "/api/v1/semesters/1/room-rules"):
+            return self._send(200, {"items": [{"id": 8}], "rooms": []})
+        if (method, p) == ("PATCH", "/api/v1/semesters/1/room-rules/8"):
+            return self._send(200, body)
         if (method, p) == ("POST", "/api/v1/semesters/1/runs/preview"):
             return self._send(200, {"effective": body})
         if (method, p) == ("POST", "/api/v1/runs/17/cancel"):
@@ -327,3 +333,16 @@ def test_preview_preserves_zero(api_url):
         return await s.call_tool("preview_calculation", {"semester_id": 1, "options": options})
 
     assert json.loads(text(session_run(api_url, body))) == {"effective": options}
+
+
+def test_room_rules_protocol(api_url):
+    rule = {"required_room_id": None, "pc_policy": "prefer_without", "department": "Кино"}
+
+    async def body(s):
+        catalog = await s.call_tool("room_rules", {"semester_id": 1})
+        item_id = json.loads(text(catalog))["items"][0]["id"]
+        return await s.call_tool("set_room_rule", {"semester_id": 1, "item_id": item_id, **rule})
+
+    result = session_run(api_url, body)
+    assert not f(result, "isError", "is_error")
+    assert json.loads(text(result)) == rule

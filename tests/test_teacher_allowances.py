@@ -218,3 +218,16 @@ def test_scope_exclusions_preserve_hard_limits_and_week_boundaries():
     for change in (dict(exclude_teacher_ids=["t1"]), dict(from_week=14), dict(parity="odd")):
         p.teacher_allowances = [replace(rule, **change)]
         assert not solve(p).variants and not validate(p, schedule).ok
+
+
+def test_shared_discipline_keeps_department_of_each_lesson():
+    from scheduler.rule_catalog import teacher_rules
+
+    p = tiny(n_teachers=2, n_groups=2)
+    p.disciplines[0].department = "ПиУП"
+    add_item(p, "kino", department="Кино")
+    add_item(p, "common", teacher="t2", groups=["g2"])
+    rule = tl.TeacherAllowance(tl.MAX_DAY, department="Кино")
+    assert rule.targets(p, "t1") and not rule.targets(p, "t2")
+    assert teacher_rules(p, "t1").departments == ["Кино"]
+    assert teacher_rules(p, "t2").departments == ["ПиУП"]

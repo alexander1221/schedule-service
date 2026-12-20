@@ -1,3 +1,4 @@
+import type {RoomCatalog, RoomRule} from "./types";
 // Клиент API /api/v1/ — та же сессия, что у админки; для изменений — CSRF-токен из cookie.
 import type { CheckResult, Diff, Entity, Grid, Me, Move, Prefs, Run, Scenario, ScenarioHistory, Semester, Variant, Week, Who } from "./types";
 import type { RunPreview, TeacherRules } from "./types";
@@ -51,6 +52,9 @@ const q = (params: Record<string, string | number | undefined>) =>
   ).toString();
 
 export const api = {
+  roomRules: (semester: number) => request<RoomCatalog>("GET", `/semesters/${semester}/room-rules`),
+  setRoomRule: (semester: number, item: number, rule: RoomRule) =>
+    request<RoomCatalog["items"][number]>("PATCH", `/semesters/${semester}/room-rules/${item}`, rule),
   teachers: (id: number) => request<{ id: number; name: string }[]>("GET", `/semesters/${id}/teachers`),
   teacherRules: (semester: number, teacher: number) =>
     request<TeacherRules>("GET", `/semesters/${semester}/teachers/${teacher}/rules`),

@@ -83,6 +83,9 @@ def build_problem(sem: m.Semester) -> d.Problem:
             d.WorkloadItem(
                 id=str(it.pk),
                 discipline_id=str(it.discipline_id),
+                department=it.department,
+                required_room_id=str(it.required_room_id) if it.required_room_id else None,
+                pc_policy=it.pc_policy,
                 teacher_ids=[str(t) for t in tids],
                 pairs_per_cycle=it.pairs_per_cycle,
                 kind=d.LessonKind(it.kind),
@@ -431,6 +434,9 @@ def import_problem(p: d.Problem, semester_name: str) -> tuple[m.Semester, IdMap]
         obj = m.WorkloadItem.objects.create(
             semester=sem,
             discipline=disciplines[it.discipline_id],
+            department=it.department,
+            required_room_id=ids.rooms[it.required_room_id] if it.required_room_id else None,
+            pc_policy=it.pc_policy,
             kind=it.kind.value,
             pairs_per_cycle=it.pairs_per_cycle,
             format=it.format.value,

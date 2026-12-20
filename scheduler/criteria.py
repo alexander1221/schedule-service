@@ -32,6 +32,7 @@ class Crit(StrEnum):
     HEAVY_CONSEC = "heavy_consec"
     CHANGES = "changes"  # отличия от эталонного расписания (режим пересборки)
     ROOM_CHANGES = "room_changes"  # этап 2: смена аудитории группой между соседними парами
+    PC_ROOM = "pc_room"
     ROOM_PREF = "room_pref"  # этап 2: занятие не в предпочтительной аудитории преподавателя
     #: этап 2, пересборка: занятие осталось в то же время, но не в той аудитории, что в эталоне
     ROOM_REF = "room_ref"
@@ -58,6 +59,7 @@ LABELS: dict[Crit, str] = {
     Crit.HEAVY_CONSEC: "Тяжёлые пары подряд",
     Crit.CHANGES: "Отличия от текущего расписания",
     Crit.ROOM_CHANGES: "Смена аудитории между соседними парами",
+    Crit.PC_ROOM: "Аудитория с ПК при предпочтении без ПК",
     Crit.ROOM_PREF: "Не в предпочтительной аудитории преподавателя",
     Crit.ROOM_REF: "Другая аудитория, чем в текущем расписании",
 }
@@ -89,6 +91,7 @@ DEFAULT_WEIGHTS: dict[Crit, int] = {
     Crit.HEAVY_CONSEC: 5,
     Crit.CHANGES: 50,
     Crit.ROOM_CHANGES: 1,
+    Crit.PC_ROOM: 5,
     Crit.ROOM_PREF: 3,
     # пересборка: прежняя аудитория важнее стабильности группы и предпочтений (×1000 на этапе 2)
     Crit.ROOM_REF: 10,
@@ -96,7 +99,7 @@ DEFAULT_WEIGHTS: dict[Crit, int] = {
 
 #: Критерии этапа 2 (конкретные аудитории): решатель слотов их не видит, их оптимизирует
 #: назначение аудиторий, а итог считает валидатор.
-ROOM_STAGE_CRITS: frozenset[Crit] = frozenset({Crit.ROOM_CHANGES, Crit.ROOM_PREF, Crit.ROOM_REF})
+ROOM_STAGE_CRITS: frozenset[Crit] = frozenset({Crit.PC_ROOM, Crit.ROOM_CHANGES, Crit.ROOM_PREF, Crit.ROOM_REF})
 
 #: Порядок по умолчанию для лексикографического режима (уровни сверху вниз).
 DEFAULT_LEX_LEVELS: list[list[Crit]] = [

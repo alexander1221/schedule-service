@@ -46,13 +46,7 @@ class TeacherAllowance:
             return False
         return any(
             teacher in it.teacher_ids
-            and (
-                not self.department
-                or (
-                    (disc := p.discipline_by_id.get(it.discipline_id)) is not None
-                    and disc.department == self.department
-                )
-            )
+            and (not self.department or p.item_department(it) == self.department)
             and (self.group_id is None or self.group_id in p.item_groups(it))
             and (self.course is None or any(p.group_by_id[g].course == self.course for g in p.item_groups(it)))
             for it in p.items

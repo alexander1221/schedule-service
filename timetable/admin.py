@@ -973,6 +973,9 @@ def stream_key_db(it: m.WorkloadItem) -> tuple[Any, ...] | None:
         it.kind,
         it.room_type_id,
         tuple(sorted(e.pk for e in it.required_equipment.all())),
+        it.required_room_id,
+        it.pc_policy,
+        it.department,
     )
 
 
@@ -1147,6 +1150,9 @@ class WorkloadItemAdmin(SemesterScopedChoicesMixin, admin.ModelAdmin):
                     "teacher_in_room",
                     "room_type",
                     "required_equipment",
+                    "required_room",
+                    "pc_policy",
+                    "department",
                     "planning",
                     "may_end_early",
                     "teaching_weeks",
@@ -1200,6 +1206,7 @@ class WorkloadItemAdmin(SemesterScopedChoicesMixin, admin.ModelAdmin):
         with transaction.atomic():
             for it in queryset:
                 teachers, groups, subgroups = list(it.teachers.all()), list(it.groups.all()), list(it.subgroups.all())
+                equipment = list(it.required_equipment.all())
                 alts = list(it.alt_room_types.all())
                 it.pk = None
                 it.id = None
@@ -1209,6 +1216,7 @@ class WorkloadItemAdmin(SemesterScopedChoicesMixin, admin.ModelAdmin):
                 it.groups.set(groups)
                 it.subgroups.set(subgroups)
                 it.alt_room_types.set(alts)
+                it.required_equipment.set(equipment)
                 n += 1
         messages.success(request, f"Скопировано элементов: {n}. Копии помечены «(копия)» в комментарии.")
 

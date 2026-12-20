@@ -54,6 +54,7 @@ class RoomAssignmentError(RuntimeError):
 @dataclass(frozen=True)
 class _Costs:
     stab: int  # смена аудитории группой между соседними парами (за группу и неделю)
+    pc: int
     pref: int  # не в предпочтительной аудитории преподавателя (за событие и неделю)
     ref: int  # не та аудитория, что в эталоне (за элемент и неделю) — как Crit.ROOM_REF в валидаторе
     ref_room: dict[tuple[str, Week, str], str]  # (элемент, неделя, слот) → аудитория эталона
@@ -91,6 +92,7 @@ def assign_rooms(
                 ref_room[(a.item_id, k, a.slot_id)] = a.room_id
     costs = _Costs(
         prof.weight(Crit.ROOM_CHANGES) * UNIT_COST,
+        prof.weight(Crit.PC_ROOM) * UNIT_COST,
         prof.weight(Crit.ROOM_PREF) * UNIT_COST,
         prof.weight(Crit.ROOM_REF) * UNIT_COST,
         ref_room,
@@ -140,10 +142,11 @@ def _entities(
         pinned = next(
             (pin_room[(a.item_id, a.week, a.slot_id)] for a in part if (a.item_id, a.week, a.slot_id) in pin_room), None
         )
-        if pinned is not None:
-            eligible = frozenset({pinned})
-        else:
-            eligible = frozenset(r.id for r in p.eligible_rooms(items) if p.room_free(r, sid, p.late_ok(items)))
+        eligible = frozenset(
+            r.id
+            for r in p.eligible_rooms(items)
+            if (pinned is None or r.id == pinned) and p.room_free(r, sid, p.late_ok(items))
+        )
         groups = set().union(*(p.item_groups(it) for it in items if it.format is Format.IN_PERSON))
         pref = frozenset(r for it in items for t in it.teacher_ids for r in p.teacher_by_id[t].preferred_rooms)
         e = _Entity([part], [weeks_of(wk)], eligible, p.room_need(items), [groups], [pref])
@@ -199,6 +202,10 @@ def _cost(p: Problem, e: _Entity, room_id: str, prev: dict[tuple[str, Week], str
                 r = prev.get((g, k))
                 if r is not None and r != room_id:
                     c += costs.stab
+            if p.room_by_id[room_id].has_pc and any(
+                p.item_by_id[x.item_id].pc_policy == "prefer_without" for x in part
+            ):
+                c += costs.pc
             if pref and room_id not in pref:
                 c += costs.pref
             if costs.ref_room:
