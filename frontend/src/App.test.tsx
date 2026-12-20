@@ -686,6 +686,14 @@ test("нулевой вес сохраняется в копии, сброс в�
   await waitFor(() => expect(calls.find(c => c.method === "POST" && c.url.endsWith("/scenarios"))?.body)
     .toMatchObject({parent_id: 8, options: {weight_overrides: {teacher_gaps: 0}}}));
   await waitFor(() => expect(calls.some(c => c.url.endsWith("/scenarios/9"))).toBe(true));
+  await screen.findByText(/Копия сценария №8/);
+  fireEvent.click(screen.getByText("Проверить настройки"));
+  const preview = within(await screen.findByRole("region", {name: "Предпросмотр настроек"}));
+  expect(preview.getByText("Из сценария")).toBeTruthy();
+  fireEvent.change(screen.getByLabelText(/Окна преподавателей/), {target: {value: "10"}});
+  fireEvent.click(screen.getByText("Проверить настройки"));
+  await screen.findByText(/отличий от встроенного профиля — 0/);
+  expect(screen.getByText("Вручную")).toBeTruthy();
   fireEvent.click(screen.getByText("Сбросить все веса"));
   fireEvent.click(screen.getByText("Проверить настройки"));
   await waitFor(() => expect(calls.at(-1)?.body).toMatchObject({weight_overrides: {}}));
@@ -715,6 +723,9 @@ test("порядок уровней сохраняется в копии, сбр
   expect(calls.find(c => c.method === "POST" && c.url.endsWith("/scenarios"))?.body)
     .toMatchObject({parent_id: 8, options: {optimization: {mode: "lex", lex_levels: [["group_pref"], ["teacher_gaps"]]}}});
   fireEvent.click(screen.getByText("Режим и приоритеты"));
+  fireEvent.click(screen.getByText("Проверить настройки"));
+  await screen.findByText(/Порядок уровней · из сценария/);
+  expect(screen.getByText(/режим из сценария/)).toBeTruthy();
   fireEvent.click(screen.getByLabelText("Убрать Окна преподавателей"));
   fireEvent.change(screen.getByLabelText("Добавить в уровень 1"), {target: {value: "teacher_gaps"}});
   fireEvent.click(screen.getByText("Вернуть уровни профиля"));
