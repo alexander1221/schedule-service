@@ -5,6 +5,36 @@ from typing import Any
 from .client import ApiClient, ApiError
 
 
+def teacher_rules_text(data: dict[str, Any]) -> str:
+    parity = "чётная" if data["first_parity"] == "even" else "нечётная"
+    lines = [
+        f"{data['name']} · №{data['teacher_id']}. Первая неделя {parity}, "
+        f"последняя — {data['final_week'] or 'не задана'}."
+    ]
+    if data["departments"]:
+        lines.append("Кафедры — " + ", ".join(data["departments"]))
+    if data["forbidden"]:
+        lines.append("Личный запрет на отступления.")
+    for row in data["bounds"]:
+        scope = "дни " + ", ".join(map(str, row["days"])) if row["days"] else "за неделю"
+        lines.append(
+            f"{row['rule']} ({scope}) — исходно {row['baseline']}, "
+            f"предел {row['limit']}, отклонение до {row['max_deviation']}."
+        )
+    if data["visit_from_week"]:
+        lines.append(f"visit_allowance с недели {data['visit_from_week']}, отдельно от teacher_allowances.")
+    for key, label in (
+        ("consent_ceiling", "Согласовано"),
+        ("draft_maximum", "Только сценарий " + str(data["gap_rule"])),
+    ):
+        if cap := data[key]:
+            lines.append(f"{label} — до {cap['minutes']} мин, {cap['per_day']} за день, {cap['per_week']} за неделю.")
+    if not data["consent_ceiling"]:
+        lines.append("Действующего согласия на окна нет.")
+    lines.append("Нельзя ослаблять — " + ", ".join(data["protected"]))
+    return "\n".join(lines)
+
+
 def start_run(
     api: ApiClient,
     semester_id: int,

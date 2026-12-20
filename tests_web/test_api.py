@@ -650,6 +650,73 @@ def test_run_rejects_protected_rules_before_enqueue(api, synthetic):
     assert not sem.runs.exists()
 
 
+@pytest.mark.django_db(transaction=True)
+def test_teacher_rules_lookup_matches_session_cli_and_mcp(api, dispatcher, local_transport, monkeypatch, capsys):
+    import json
+    from pathlib import Path
+
+    from mcp_server.client import ApiClient, ApiError
+    from mcp_server.service_cli import main
+    from mcp_server.tools import make_tools
+    from tests.helpers import add_item, tiny
+    from timetable.services.problem import import_problem
+
+    p = tiny(days=[1, 2, 3, 4, 5])
+    p.teachers[0].minimum_mode, p.teachers[0].onsite_minimum = "hard", 2
+    add_item(p, "math")
+    sem, ids = import_problem(p, "Пределы")
+    tid = ids.teachers["t1"]
+    url = f"{API}/semesters/{sem.pk}/teachers/{tid}/rules"
+    session = Client()
+    session.force_login(dispatcher)
+    data = session.get(url).json()
+    assert data == api.get(url).json()
+    contract = json.loads((Path(__file__).parents[1] / "frontend/src/rules-contract.json").read_text(encoding="utf-8"))
+    assert data == dict(contract, teacher_id=str(tid), name=p.teachers[0].name)
+    _, token = ApiToken.issue(dispatcher, "CLI")
+    monkeypatch.setenv("RASPISANIE_TOKEN", token)
+    tools = {t.name: t.fn for t in make_tools(ApiClient(local_transport, token))}
+    command = ["teacher-rules", str(sem.pk), str(tid)]
+    flags = ["--server", local_transport]
+    capsys.readouterr()
+    assert main([*flags, "--json", *command]) == 0
+    assert json.loads(capsys.readouterr().out) == data
+    assert main([*flags, *command]) == 0
+    assert capsys.readouterr().out.strip() == tools["teacher_rules"](sem.pk, tid)
+    m.TeacherGapDecision.objects.create(
+        semester=sem,
+        teacher_id=tid,
+        author=dispatcher,
+        reason="private audit note",
+        granted=True,
+        minutes=110,
+        max_minutes=120,
+        per_day=1,
+        per_week=2,
+    )
+    updated = api.get(url).json()
+    assert updated["gap_rule"] == "teacher_gap_extension"
+    assert updated["consent_ceiling"] == {"minutes": 120, "per_day": 1, "per_week": 2}
+    assert "private audit note" not in json.dumps(updated)
+    assert "Согласовано — до 120 мин" in tools["teacher_rules"](sem.pk, tid)
+    m.TeacherAvailability.objects.filter(semester=sem).update(forbid_allowances=True)
+    denied = api.get(url).json()
+    assert denied["forbidden"] and denied["draft_maximum"] is None
+    assert denied["bounds"][0]["max_deviation"] == 0
+    assert "Личный запрет" in tools["teacher_rules"](sem.pk, tid)
+    assert api.get(url.replace(f"/teachers/{tid}/", "/teachers/999999/")).status_code == 404
+    viewer = User.objects.create_user("viewer40@example.com", "pass", is_staff=True)
+    session.force_login(viewer)
+    assert session.get(url).status_code == 403
+    _, limited = ApiToken.issue(viewer, "limited")
+    monkeypatch.setenv("RASPISANIE_TOKEN", limited)
+    assert main([*flags, *command]) == 1
+    restricted = {t.name: t.fn for t in make_tools(ApiClient(local_transport, limited))}
+    with pytest.raises(ApiError):
+        restricted["teacher_rules"](sem.pk, tid)
+    assert not sem.runs.exists() and not sem.scenarios.exists()
+
+
 # solve_worker закрывает устаревшие соединения, поэтому запускаем его вне обёртки atomic теста.
 @pytest.mark.django_db(transaction=True)
 def test_scenario_snapshot(api):
@@ -835,6 +902,10 @@ def test_scoped_teacher_interfaces(api, dispatcher, monkeypatch, capsys, local_t
     tools = {t.name: t.fn for t in make_tools(ApiClient(local_transport, token))}
     flags = ["--server", local_transport, "--json"]
     path = f"{API}/semesters/{sem.pk}"
+    catalog = api.get(f"{path}/teachers/{teacher}/rules").json()
+    bound = next(b for b in catalog["bounds"] if b["rule"] == rule["rule"])
+    assert rule["department"] in catalog["departments"] and rule["day"] in bound["days"]
+    assert bound["baseline"] - rule["deviation"] == bound["limit"] == 1
     opts = {"variants": 1, "time_limit_s": 10, "teacher_allowances": [rule]}
     cmd = [*flags, "start", str(sem.pk), "--seconds", "10", "--variants", "1", "--teacher-allowances"]
     invalid = [{**rule, "to_week": 12}]

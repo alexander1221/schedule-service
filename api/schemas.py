@@ -8,6 +8,7 @@ from ninja import Field, Schema
 from scheduler.constraints import FIRST_LATER_WEEK, VISIT_FLOOR, VISIT_MINIMUM
 from scheduler.departures import Departure
 from scheduler.gaps import ReviewedGap
+from scheduler.teacher_limits import MAX_GAP_MINUTES, MAX_GAPS_PER_DAY, MAX_GAPS_PER_WEEK
 
 WeekIn = Literal["both", "odd", "even"]
 
@@ -135,9 +136,9 @@ class TeacherAllowanceIn(Schema, extra="forbid"):
 class GapDraftIn(Schema, extra="forbid"):
     rule: Literal["teacher_gap_draft", "teacher_gap_extension"]
     teacher_id: str = Field(pattern=r"^[1-9][0-9]*$")
-    minutes: int = Field(ge=1, le=1440, strict=True)
-    per_day: int = Field(ge=1, le=12, strict=True)
-    per_week: int = Field(ge=1, le=72, strict=True)
+    minutes: int = Field(ge=1, le=MAX_GAP_MINUTES, strict=True)
+    per_day: int = Field(ge=1, le=MAX_GAPS_PER_DAY, strict=True)
+    per_week: int = Field(ge=1, le=MAX_GAPS_PER_WEEK, strict=True)
     parity: WeekIn = "both"
     from_week: int = Field(1, ge=1, strict=True)
     to_week: int | None = Field(None, ge=1, strict=True)

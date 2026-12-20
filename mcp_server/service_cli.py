@@ -7,7 +7,7 @@ import sys
 from typing import Any
 from urllib.parse import urlsplit
 
-from .calculations import departure_text, describe, gap_report_text, scenario_text, start_run
+from .calculations import departure_text, describe, gap_report_text, scenario_text, start_run, teacher_rules_text
 from .client import ApiClient, ApiError
 
 
@@ -35,6 +35,9 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--server", required=True)
     parser.add_argument("--json", action="store_true")
     commands = parser.add_subparsers(dest="action", required=True)
+    rules = commands.add_parser("teacher-rules", help="Правила преподавателя и пределы отступлений")
+    rules.add_argument("semester", type=int)
+    rules.add_argument("teacher", type=int)
     review = commands.add_parser("departures", help="Отступления и препятствия утверждению")
     review.add_argument("id", type=int)
     review.add_argument("--moves", default="[]", help="Предварительные переносы в JSON")
@@ -91,6 +94,10 @@ def main(argv: list[str] | None = None) -> int:
         if not token:
             raise ApiError("Задайте RASPISANIE_TOKEN")
         api = ApiClient(args.server, token)
+        if args.action == "teacher-rules":
+            data = api.get(f"/semesters/{args.semester}/teachers/{args.teacher}/rules")
+            print(json.dumps(data, ensure_ascii=False) if args.json else teacher_rules_text(data))
+            return 0
         if args.action == "departures":
             moves = json.loads(args.moves)
             if not isinstance(moves, list):

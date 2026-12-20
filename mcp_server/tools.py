@@ -12,7 +12,15 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Any, Literal
 
-from .calculations import departure_text, describe, gap_report_text, run_parameters, scenario_text, start_run
+from .calculations import (
+    departure_text,
+    describe,
+    gap_report_text,
+    run_parameters,
+    scenario_text,
+    start_run,
+    teacher_rules_text,
+)
 from .client import ApiClient, ApiError
 
 DAYS = {1: "Пн", 2: "Вт", 3: "Ср", 4: "Чт", 5: "Пт", 6: "Сб"}
@@ -178,6 +186,11 @@ def make_tools(api: ApiClient) -> list[ToolSpec]:
             out.append(f"Предупреждения ({len(r['warnings'])}):")
             out += [f"  ! {x}" for x in r["warnings"][:10]]
         return "\n".join(out)
+
+    def teacher_rules(semester_id: int, teacher_id: int) -> str:
+        """Прочитать исходные правила и допустимые пределы преподавателя перед созданием сценария.
+        Отсутствующие правила не ослабляются. Пределы черновика не дают согласия."""
+        return teacher_rules_text(api.get(f"/semesters/{semester_id}/teachers/{teacher_id}/rules"))
 
     def scenarios(semester_id: int) -> str:
         """Сценарии семестра с параметрами и признаком изменения исходных данных."""
@@ -398,6 +411,7 @@ def make_tools(api: ApiClient) -> list[ToolSpec]:
         ToolSpec(pin_lesson, "Закрепить занятие", read_only=False),
         ToolSpec(unpin_lesson, "Снять закрепление", read_only=False, destructive=True),
         ToolSpec(check_semester, "Проверить данные семестра"),
+        ToolSpec(teacher_rules, "Правила преподавателя и пределы отступлений"),
         ToolSpec(scenarios, "Сценарии семестра"),
         ToolSpec(scenario_history, "История сценария"),
         ToolSpec(create_scenario, "Создать или скопировать сценарий", read_only=False),

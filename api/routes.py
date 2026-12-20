@@ -25,6 +25,7 @@ from scheduler.departures import departures
 from scheduler.domain import PREF_ONLINE_ONLY, Assignment, Schedule, Week
 from scheduler.gaps import reviewed_gaps
 from scheduler.precheck import precheck
+from scheduler.rule_catalog import TeacherRules, teacher_rules
 from scheduler.validator import Report, validate
 from timetable import models as m
 from timetable.services import scenarios
@@ -172,6 +173,27 @@ def _prefs_out(sem: m.Semester, t: m.Teacher, av: m.TeacherAvailability | None) 
         pairs=sem.pair_numbers(),
         submitted_at=av.submitted_at if av else None,
     )
+
+
+@api.get(
+    "/semesters/{sem_id}/teachers/{teacher_id}/rules",
+    response=TeacherRules,
+    summary="Обязательные правила и допустимые пределы преподавателя",
+)
+def semester_teacher_rules(request: HttpRequest, sem_id: int, teacher_id: int) -> TeacherRules:
+    require(request, "timetable.view_teacher")
+    require(request, "timetable.view_workloaditem")
+    require(request, "timetable.view_teacheravailability")
+    require(request, "timetable.view_schedulevariant")
+    sem = get_object_or_404(m.Semester, pk=sem_id)
+    try:
+        problem = build_problem(sem)
+    except ProblemBuildError as exc:
+        raise HttpError(400, str(exc)) from exc
+    key = str(teacher_id)
+    if key not in problem.teacher_by_id or not any(key in it.teacher_ids for it in problem.items):
+        raise HttpError(404, "Преподаватель отсутствует в нагрузке семестра")
+    return teacher_rules(problem, key)
 
 
 @api.get("/semesters/{sem_id}/teachers/{teacher_id}/prefs", response=s.PrefsOut, summary="Пожелания преподавателя")

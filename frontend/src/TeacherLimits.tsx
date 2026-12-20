@@ -1,4 +1,6 @@
-import type { TeacherAllowance } from "./types";
+import { useState } from "react";
+import { api } from "./api";
+import type { TeacherAllowance, TeacherRules } from "./types";
 
 export const ruleNames = {
   teacher_min_day: "Минимум пар на площадке",
@@ -22,6 +24,74 @@ const parityNames = { both: "Обе", odd: "Нечётная", even: "Чётна
 const days = ["Любой", "Пн", "Вт", "Ср", "Чт", "Пт", "Сб"];
 const weekly = (rule: string) => rule.endsWith("_visits");
 const minimum = (rule: string) => rule.includes("_min_");
+
+const protectedNames: Record<string, string> = {
+  overlap: "пересечения", teacher_forbidden: "запреты преподавателя", format: "формат",
+  equipment: "оборудование", capacity: "вместимость", period: "периоды",
+  load: "объём нагрузки", synchrony: "синхронность", pins: "закрепления",
+};
+
+export function RuleLookup({semester}: {semester: number}) {
+  const [choices, setChoices] = useState<{id: number; name: string}[] | null>(null);
+  const [selected, setSelected] = useState("");
+  const [result, setResult] = useState<TeacherRules | null>(null);
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState("");
+
+  async function load() {
+    setLoading(true);
+    setError("");
+    setResult(null);
+    try {
+      if (!choices) setChoices(await api.teachers(semester));
+      else if (selected) setResult(await api.teacherRules(semester, Number(selected)));
+    } catch (e) {
+      setError(String(e));
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  const cap = result?.consent_ceiling;
+  const draft = result?.draft_maximum;
+  return <details>
+    <summary>Правила преподавателя</summary>
+    {choices && <label>Преподаватель для проверки
+      <select value={selected} disabled={loading} onChange={e => {
+        setSelected(e.target.value);
+        setResult(null);
+        setError("");
+      }}>
+        <option value="">{choices.length ? "Выберите преподавателя" : "Нет нагрузки"}</option>
+        {choices.map(t => <option key={t.id} value={t.id}>{t.name} · №{t.id}</option>)}
+      </select>
+    </label>}
+    <button type="button" disabled={loading || (choices !== null && !selected)} onClick={() => void load()}>
+      {choices ? "Проверить пределы" : "Загрузить преподавателей"}
+    </button>
+    {error && <p role="alert">{error}</p>}
+    {result && <div aria-live="polite">
+      <strong>{result.name} · №{result.teacher_id}</strong>
+      <p>Первая неделя {result.first_parity === "even" ? "чётная" : "нечётная"}.
+        Последняя неделя — {result.final_week ?? "не задана"}.</p>
+      {!!result.departments.length && <p>Кафедры — {result.departments.join(", ")}</p>}
+      {result.forbidden && <p className="bad">Личный запрет на отступления</p>}
+      <p>Исходные обязательные правила до применения сценария</p>
+      {!result.bounds.length && <p>Обязательных лимитов пар и дней нет.</p>}
+      <ul>{result.bounds.map(b => <li key={b.rule + ":" + b.baseline}>
+        {ruleNames[b.rule]} · {b.days.length ? b.days.map(d => days[d]).join(", ") : "за неделю"}
+        <div>Исходно {b.baseline}, предел {b.limit}, отклонение до {b.max_deviation}</div>
+      </li>)}</ul>
+      {result.visit_from_week && <p>Уступка по общему минимуму доступна с недели {result.visit_from_week} отдельно от индивидуальных правил.</p>}
+      <p>{cap ? `Согласовано до ${cap.minutes} мин, ${cap.per_day} за день, ${cap.per_week} за неделю.` : "Действующего согласия на окна нет."}</p>
+      {draft && result.gap_rule && <p>{ruleNames[result.gap_rule]}. Технические пределы — {draft.minutes} мин,
+        {" "}{draft.per_day} за день, {draft.per_week} за неделю. Для утверждения требуется согласие.</p>}
+      <details><summary>Нельзя ослаблять</summary>
+        {result.protected.map(code => protectedNames[code] ?? code).join(", ")}
+      </details>
+    </div>}
+  </details>;
+}
 
 export function allowanceSummary(a: TeacherAllowance) {
   const who = [a.teacher_id && "№" + a.teacher_id, a.department].filter(Boolean).join(" · ");

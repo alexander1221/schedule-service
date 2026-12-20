@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { api } from "./api";
-import { TeacherLimits, allowanceSummary, departureNames, isGapRule } from "./TeacherLimits";
+import { TeacherLimits, RuleLookup, allowanceSummary, departureNames, isGapRule } from "./TeacherLimits";
 import type { TeacherAllowance, Run, Scenario, ScenarioHistory } from "./types";
 
 type Props = {
@@ -60,6 +60,7 @@ export function Calculation({ semester, selected, run, onRun, fail }: Props) {
   return (
     <details className="panel calculation">
       <summary>Расширенные настройки расчёта</summary>
+      <RuleLookup key={semester} semester={semester} />
       <div className="scenario-actions">
         <button disabled={pending} onClick={() => void manage(async () => setList(await api.scenarios(semester)))}>
           Сценарии семестра

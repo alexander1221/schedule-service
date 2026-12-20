@@ -1,0 +1,16 @@
+{
+  "teacher_id": "15",
+  "name": "Иванова",
+  "departments": [],
+  "first_parity": "odd",
+  "final_week": null,
+  "forbidden": false,
+  "bounds": [
+    {"rule":"teacher_min_day","days":[1,2,3,4,5],"baseline":2,"max_deviation":1,"limit":1}
+  ],
+  "visit_from_week": null,
+  "gap_rule": "teacher_gap_draft",
+  "draft_maximum": {"minutes":1440,"per_day":12,"per_week":72},
+  "consent_ceiling": null,
+  "protected": ["overlap","teacher_forbidden","format","equipment","capacity","period","load","synchrony","pins"]
+}
