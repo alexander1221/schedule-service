@@ -25,7 +25,11 @@ def _options(args: argparse.Namespace) -> dict[str, Any]:
         rules = json.loads(args.teacher_allowances)
         if not isinstance(rules, list) or getattr(args, "strict", False):
             raise ApiError("Укажите список отступлений без --strict")
+    weights = json.loads(args.weights) if args.weights is not None else None
+    if args.weights is not None and not isinstance(weights, dict):
+        raise ApiError("Укажите веса объектом JSON")
     return dict(
+        weight_overrides=weights,
         teacher_allowances=rules,
         reference_variant_id=args.reference,
         time_limit_s=args.seconds,
@@ -52,6 +56,8 @@ def main(argv: list[str] | None = None) -> int:
     gaps = commands.add_parser("gaps")
     gaps.add_argument("id", type=int)
     gaps.add_argument("--full", action="store_true", help="С --json вернуть полный результат проверки")
+    preview = commands.add_parser("preview", help="Проверить настройки без запуска")
+    preview.add_argument("semester", type=int)
     start = commands.add_parser("start")
     start.add_argument("semester", type=int)
     commands.add_parser("scenarios").add_argument("semester", type=int)
@@ -64,7 +70,8 @@ def main(argv: list[str] | None = None) -> int:
     edit.add_argument("--name")
     for action in ("scenario-show", "scenario-run"):
         commands.add_parser(action).add_argument("id", type=int)
-    for command in (start, create, edit):
+    for command in (start, create, edit, preview):
+        command.add_argument("--weights", help="Ручные веса в JSON, {} для сброса")
         command.add_argument("--teacher-allowances", help="Список правил преподавателей в JSON")
         for flag in (
             "teacher",
@@ -133,7 +140,7 @@ def main(argv: list[str] | None = None) -> int:
                 else "\n\n".join(map(scenario_text, items)) or "Нет сценариев"
             )
             return 0
-        if args.action in ("scenario-create", "scenario-edit", "scenario-show"):
+        if args.action in ("scenario-create", "scenario-edit", "scenario-show", "preview"):
             if args.action == "scenario-show":
                 item = api.get(f"/scenarios/{args.id}")
             else:
@@ -159,6 +166,10 @@ def main(argv: list[str] | None = None) -> int:
                 elif args.strict:
                     options["visit_allowance"] = None
                     options["teacher_allowances"] = []
+                if args.action == "preview":
+                    result = api.post(f"/semesters/{args.semester}/runs/preview", options)
+                    print(json.dumps(result, ensure_ascii=False, indent=None if args.json else 2))
+                    return 0
                 body = {"name": args.name, "options": options}
                 if args.action == "scenario-create":
                     item = api.post(f"/semesters/{args.semester}/scenarios", {**body, "parent_id": args.parent})

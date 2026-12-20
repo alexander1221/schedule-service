@@ -29,7 +29,14 @@ from scheduler.validator import validate
 from . import models as m
 from .services.problem import ProblemBuildError, build_problem, manual_items_status
 from .services.runs import RunConflict, active_run, enqueue, max_workers, request_cancel
-from .services.variants import ApproveError, approve_variant, default_preset, load_for_check, load_variant
+from .services.variants import (
+    ApproveError,
+    approve_variant,
+    default_preset,
+    load_for_check,
+    load_variant,
+    scoring_profile,
+)
 from .widgets import BusyGridField, BusyGridWidget, PrefGridField, PrefGridWidget, grid_for
 from .xlsx.references import export_references, import_references
 from .xlsx.workload import export_workload, import_workload
@@ -1847,7 +1854,7 @@ class ScheduleVariantAdmin(admin.ModelAdmin):
     def revalidate(self, request: HttpRequest, queryset: QuerySet[m.ScheduleVariant]) -> None:
         for v in queryset:
             problem, sched = load_for_check(v)
-            rep = validate(problem, sched)
+            rep = validate(problem, sched, scoring_profile(v))
             level = messages.SUCCESS if rep.ok else messages.ERROR
             messages.add_message(request, level, f"«{v.name}»: жёстких нарушений {len(rep.hard)}, штраф {rep.total}")
 

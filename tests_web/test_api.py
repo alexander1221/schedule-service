@@ -1110,3 +1110,108 @@ def test_live_gap_contract_across_clients(dispatcher, monkeypatch, capsys, local
     assert "превышение на 20" in text and "Предупреждения" in text and "Утверждение блокируют" in text
     m.TeacherGapDecision.objects.create(**data, granted=False)
     assert "согласие отозвано" in check_clients("revoked")[1]
+
+
+@pytest.mark.parametrize("weights", [{"bad": 1}, *({"teacher_pref": x} for x in (-1, 10001, 1.5, True, "2", None))])
+def test_bad_weights(api, synthetic, weights):
+    sem = synthetic[0]
+    base = f"{API}/semesters/{sem.pk}"
+    options = {"weight_overrides": weights}
+    for path in ("/runs", "/runs/preview"):
+        assert jpost(api, base + path, options).status_code == 422
+    assert jpost(api, base + "/scenarios", {"name": "Ошибка", "options": options}).status_code == 422
+    assert not sem.runs.exists() and not sem.scenarios.exists()
+
+
+@pytest.mark.django_db(transaction=True)
+def test_weight_interfaces(api, dispatcher, local_transport, monkeypatch, capsys):
+    import json
+
+    from mcp_server.client import ApiClient, ApiError
+    from mcp_server.service_cli import main
+    from mcp_server.tools import make_tools
+    from tests.helpers import add_item, tiny
+    from timetable.services.problem import import_problem
+
+    p = tiny()
+    add_item(p, "lesson")
+    p.teachers[0].prefs["1-1"] = 2
+    sem, _ = import_problem(p, "Веса")
+    preset = m.WeightPreset.objects.create(name="А", weights={"teacher_pref": 5})
+    base = f"{API}/semesters/{sem.pk}"
+    weights = {"teacher_pref": 10000, "teacher_gaps": 0}
+    options = {"preset_id": preset.pk, "weight_overrides": weights}
+    _, token = ApiToken.issue(dispatcher, "Веса")
+    tools = {t.name: t.fn for t in make_tools(ApiClient(local_transport, token))}
+    monkeypatch.setenv("RASPISANIE_TOKEN", token)
+    flags = ["--server", local_transport, "--json"]
+    args = ["preview", str(sem.pk), "--preset-id", str(preset.pk), "--weights", json.dumps(weights)]
+    expected = jpost(api, base + "/runs/preview", options).json()
+    assert expected["base_weights"]["teacher_pref"] == 5
+    assert expected["profile"]["weights"]["teacher_gaps"] == 0
+    assert json.loads(tools["preview_calculation"](sem.pk, options)) == expected
+    capsys.readouterr()
+    assert main([*flags, *args]) == 0
+    assert json.loads(capsys.readouterr().out) == expected
+    assert not sem.runs.exists()
+    tools["create_scenario"](sem.pk, "Исходный", options=options)
+    original = sem.scenarios.get()
+    other = m.WeightPreset.objects.create(name="Б", weights={"group_gaps": 77})
+    copy = jpost(
+        api,
+        base + "/scenarios",
+        {
+            "name": "Копия",
+            "parent_id": original.pk,
+            "options": {"preset_id": other.pk, "time_limit_s": 10, "variants": 1, "workers": 1},
+        },
+    ).json()
+    assert copy["options"]["weight_overrides"] == weights
+    path = f"{API}/scenarios/{copy['id']}"
+    reduced = {"teacher_pref": 23}
+    assert main([*flags, "scenario-edit", str(copy["id"]), "--weights", json.dumps(reduced)]) == 0
+    assert api.get(path).json()["options"]["weight_overrides"] == reduced
+    tools["run_scenario"](copy["id"])
+    snapshot = sem.runs.get().input_snapshot
+    assert snapshot["profile"]["weights"]["group_gaps"] == 77
+    assert snapshot["profile"]["weights"]["teacher_pref"] == 23
+    assert jpatch(api, path, {"options": {"weight_overrides": {}}}).json()["options"]["weight_overrides"] == {}
+    original.refresh_from_db()
+    other.refresh_from_db()
+    assert original.options["weight_overrides"] == weights and other.weights == {"group_gaps": 77}
+    other.weights = {"teacher_pref": 0}
+    other.save()
+    call_command("solve_worker", "--once")
+    variant = sem.variants.get()
+    assert variant.breakdown["teacher_pref"] < 0
+    check = jpost(api, f"{API}/variants/{variant.pk}/check").json()
+    assert check["base_total"] == check["total"] == variant.total
+    assert variant.params["scoring_profile"] == snapshot["profile"]
+    assert variant.total == sum(snapshot["profile"]["weights"][k] * v for k, v in variant.breakdown.items())
+    assert jpost(api, base + "/runs", options).status_code == 201
+    assert sem.runs.get(scenario=None).input_snapshot["profile"] == expected["profile"]
+    viewer = User.objects.create_user("viewer-weights@example.com", "pass", is_staff=True)
+    _, denied = ApiToken.issue(viewer, "Нет прав")
+    monkeypatch.setenv("RASPISANIE_TOKEN", denied)
+    assert main([*flags, *args]) == 1
+    with pytest.raises(ApiError):
+        next(t.fn for t in make_tools(ApiClient(local_transport, denied)) if t.name == "preview_calculation")(
+            sem.pk, options
+        )
+
+
+def test_legacy_scenario_weights(api, synthetic):
+    sem = synthetic[0]
+    base = f"{API}/semesters/{sem.pk}"
+    jpost(api, base + "/scenarios", {"name": "До обновления"})
+    legacy = sem.scenarios.get()
+    del legacy.options["weight_overrides"]
+    legacy.save()
+    path = f"{API}/scenarios/{legacy.pk}"
+    assert api.get(path).json()["options"]["weight_overrides"] == {}
+    invalid = {"options": {"weight_overrides": {"group_gaps": -1}}}
+    assert jpatch(api, path, invalid).status_code == 422
+    legacy.refresh_from_db()
+    assert legacy.revision == 1 and "weight_overrides" not in legacy.options
+    assert jpost(api, path + "/runs").status_code == 201
+    assert sem.runs.get().input_snapshot["profile"] == jpost(api, base + "/runs/preview").json()["profile"]

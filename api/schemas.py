@@ -1,11 +1,12 @@
 """Схемы запросов и ответов API (pydantic через django-ninja). Поля и описания — по-русски."""
 
 import datetime as dt
-from typing import Any, Literal
+from typing import Annotated, Any, Literal
 
 from ninja import Field, Schema
 
 from scheduler.constraints import FIRST_LATER_WEEK, VISIT_FLOOR, VISIT_MINIMUM
+from scheduler.criteria import Crit
 from scheduler.departures import Departure
 from scheduler.gaps import ReviewedGap
 from scheduler.teacher_limits import MAX_GAP_MINUTES, MAX_GAPS_PER_DAY, MAX_GAPS_PER_WEEK
@@ -148,6 +149,10 @@ class GapDraftIn(Schema, extra="forbid"):
 
 
 class RunIn(Schema, extra="forbid"):
+    weight_overrides: dict[Crit, Annotated[int, Field(strict=True, ge=0, le=10000)]] = Field(
+        default_factory=dict,
+        description="Ручные веса поверх профиля. Карта заменяется целиком, {} снимает все настройки.",
+    )
     teacher_allowances: list[TeacherAllowanceIn | GapDraftIn] = Field(default_factory=list, max_length=100)
     visit_allowance: VisitAllowanceIn | None = None
     time_limit_s: int = Field(300, ge=10, le=7200, description="время на один вариант, с")
@@ -174,6 +179,7 @@ class RunPreview(Schema):
     supplied: list[str]
     profile: ProfilePreview
     builtin: ProfilePreview
+    base_weights: dict[str, int]
     preset_weights: list[str]
     preset_costs: list[str]
     preset_levels: bool

@@ -2,11 +2,13 @@
 
 import hashlib
 import json
+from dataclasses import replace
 from typing import Any
 
 import ortools
 
 from scheduler import __version__
+from scheduler.criteria import Crit
 from scheduler.domain import VisitAllowance
 from scheduler.serialization import problem_to_dict, schedule_to_dict, to_jsonable
 from scheduler.teacher_limits import TeacherAllowance
@@ -63,11 +65,15 @@ def prepare(
         ref = semester.variants.filter(pk=options["reference_variant_id"]).first()
         if not ref:
             raise ValueError("Эталонный вариант не найден в семестре")
+    base = profile_from_preset(preset)
+    overrides = {Crit(k): v for k, v in options.get("weight_overrides", {}).items()}
+    profile = replace(base, weights={**base.weights, **overrides})
     snapshot = {
         "source": source,
         "digest": digest(source),
         "version": solver_version(),
-        "profile": to_jsonable(profile_from_preset(preset)),
+        "profile": to_jsonable(profile),
+        "base_weights": to_jsonable(base.weights),
         "reference": schedule_to_dict(load_variant(ref)[1]) if ref else None,
         "options": options,
     }

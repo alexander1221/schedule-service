@@ -24,6 +24,9 @@ export function Calculation({ semester, selected, run, onRun, fail }: Props) {
   const [formVersion, setFormVersion] = useState(0);
   const settings = current?.options;
   const [preview, setPreview] = useState<RunPreview | null>(null);
+  const [weights, setWeights] = useState<Record<string, number>>({});
+  const [criteria, setCriteria] = useState<Record<string, string>>({});
+  const [baseWeights, setBaseWeights] = useState<Record<string, number>>({});
   const generation = useRef(0);
 
   function invalidatePreview() {
@@ -65,6 +68,8 @@ export function Calculation({ semester, selected, run, onRun, fail }: Props) {
     setFormVersion(version => version + 1);
     setLimits(item?.options.teacher_allowances ?? []);
     setAllow(Boolean(item?.options.visit_allowance));
+    setBaseWeights({});
+    setWeights(item?.options.weight_overrides ?? {});
     setCurrent(item);
     setDirty(false);
   }
@@ -128,6 +133,8 @@ export function Calculation({ semester, selected, run, onRun, fail }: Props) {
         const action = (event.nativeEvent as SubmitEvent).submitter?.getAttribute("value");
         const values = {
           ...options,
+          ...((Object.keys(weights).length || Object.keys(settings?.weight_overrides ?? {}).length)
+            ? { weight_overrides: weights } : {}),
           ...((current || limits.length > 0) && {teacher_allowances: limits.map(a => ({...a, department:a.department?.trim() || null}))}),
           ...(data.get("name_prefix") && { name_prefix: data.get("name_prefix") }),
           reference_variant_id: current ? Number(data.get("ref")) || null : selected && data.has("reference") ? selected : null,
@@ -142,7 +149,11 @@ export function Calculation({ semester, selected, run, onRun, fail }: Props) {
           const version = generation.current;
           void manage(async () => {
             const result = await api.preview(semester, values);
-            if (version === generation.current) setPreview(result);
+            if (version === generation.current) {
+              setCriteria(result.labels);
+              setBaseWeights(result.base_weights);
+              setPreview(result);
+            }
           });
         } else if (action === "save" || action === "copy") {
           const name = String(data.get("scenarioName")).trim();
@@ -167,11 +178,34 @@ export function Calculation({ semester, selected, run, onRun, fail }: Props) {
         <label>Число вариантов <input name="count" defaultValue={settings?.variants ?? ""} required={!!current} type="number" min={1} max={10} placeholder="По умолчанию" /></label>
         <details>
           <summary>Профиль и параметры поиска</summary>
-          <label>Номер профиля <input type="number" name="preset_id" defaultValue={settings?.preset_id ?? ""} min={1} /></label>
+          <label>Номер профиля <input type="number" name="preset_id" onChange={() => setBaseWeights({})} defaultValue={settings?.preset_id ?? ""} min={1} /></label>
           <label>Ядер <input type="number" name="workers" defaultValue={settings?.workers ?? ""} min={1} /></label>
           <label>Начальное число (seed) <input type="number" name="seed" defaultValue={settings?.seed ?? ""} required={!!current} /></label>
           <label>Минимум отличий <input type="number" name="min_diff" defaultValue={settings?.min_diff ?? ""} required={!!current} min={0} /></label>
           <label>Название <input name="name_prefix" defaultValue={settings?.name_prefix ?? ""} required={!!current} maxLength={80} /></label>
+        </details>
+        <details className="manual-weights">
+          <summary>Ручные веса ({Object.keys(weights).length})</summary>
+          <p>Пустое поле берёт вес из профиля. Целое число от 0 до 10 000. При нуле критерий не влияет на сумму. При смене профиля ручные веса сохраняются.</p>
+          <button value="preview" disabled={pending}>Загрузить критерии и проверить веса</button>
+          <button type="button" disabled={!Object.keys(weights).length} onClick={() => {
+            setWeights({});
+            changed();
+          }}>Сбросить все веса</button>
+          <div className="weight-fields">
+            {Object.keys({...criteria, ...weights}).map(key => (
+              <label key={key}>{criteria[key] ?? key}
+                <input type="number" min={0} max={10000} step={1} placeholder="Из профиля"
+                  value={weights[key] ?? ""} onChange={event => {
+                    const next = {...weights};
+                    if (event.target.value === "") delete next[key];
+                    else next[key] = Number(event.target.value);
+                    setWeights(next);
+                  }} />
+                {baseWeights[key] !== undefined && <small>В профиле {baseWeights[key]}</small>}
+              </label>
+            ))}
+          </div>
         </details>
         <label><input type="checkbox" disabled={limits.length > 0} checked={allow} onChange={(e) => {
           setAllow(e.target.checked);

@@ -51,3 +51,14 @@ def test_scenario_edit_replaces_allowance_in_one_patch(monkeypatch):
     with patch.object(ApiClient, "patch") as request:
         assert main([*edit, *visit, *scoped]) == 1
         request.assert_not_called()
+
+
+def test_weights_reset_and_invalid_json(monkeypatch):
+    monkeypatch.setenv("RASPISANIE_TOKEN", "test")
+    args = ["--server", "http://localhost", "--json", "scenario-edit", "7", "--weights"]
+    with patch.object(ApiClient, "patch", return_value={}) as request:
+        for value in ("null", "[]", "{"):
+            assert main([*args, value]) == 1
+        request.assert_not_called()
+        assert main([*args, "{}"]) == 0
+        request.assert_called_once_with("/scenarios/7", {"name": None, "options": {"weight_overrides": {}}})
