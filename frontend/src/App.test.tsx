@@ -36,7 +36,7 @@ const grid = {
   })),
 };
 
-function mockApi(opts: { gapCheck?: boolean; me401?: boolean; draft?: boolean; rebuildConflict?: boolean; rejectAllowance?: boolean; denyRules?: boolean } = {}) {
+function mockApi(opts: { gapCheck?: boolean; me401?: boolean; draft?: boolean; rebuildConflict?: boolean; rejectAllowance?: boolean; denyRules?: boolean; firstRun?: boolean; canStop?: boolean } = {}) {
   const calls: Call[] = [];
   let runPolls = 0;
   let scenario = {
@@ -82,6 +82,7 @@ function mockApi(opts: { gapCheck?: boolean; me401?: boolean; draft?: boolean; r
               "timetable.change_pin",
               "timetable.delete_pin",
               "timetable.add_solverun",
+              ...(opts.canStop ? ["timetable.change_solverun"] : []),
               "timetable.change_schedulevariant",
               "timetable.change_teacheravailability",
             ],
@@ -97,7 +98,7 @@ function mockApi(opts: { gapCheck?: boolean; me401?: boolean; draft?: boolean; r
       if (opts.rejectAllowance) return json(400, { detail: "Личный минимум преподавателя нельзя изменить" });
       return json(201, { ...body, id: 41, semester_id: 1, status: "done", status_label: "готово", variant_ids: [], progress: {} });
     }
-    if (p === "/semesters/1/variants") return json(200, variants);
+    if (p === "/semesters/1/variants") return json(200, opts.firstRun ? [] : variants);
     if (p === "/variants/7/entities?by=teacher") return json(200, [{ id: "15", name: "Иванова А.А." }]);
     if (p === "/variants/7/entities?by=room") return json(200, [{ id: "21", name: "101" }]);
     if (p.startsWith("/variants/7/entities")) return json(200, [{ id: "11", name: "1ИТ1" }]);
@@ -149,6 +150,10 @@ function mockApi(opts: { gapCheck?: boolean; me401?: boolean; draft?: boolean; r
       id: 41, semester_id: 1, status: "done", status_label: "готово", variant_ids: [7], progress: {},
       visit_allowance: contract.request.visit_allowance,
       departures: { "7": contract.departures }, variant_scores: { "7": contract.score },
+    });
+    if (p === "/runs/31/cancel" && method === "POST") return json(200, {
+      id: 31, semester_id: 1, status: "running", status_label: "считается", progress: {},
+      cancel_requested: true, message: "", variant_ids: [],
     });
     if (p === "/runs/31") {
       runPolls += 1;
@@ -380,6 +385,30 @@ test("разовая уступка отправляется только для
   fireEvent.click(screen.getByText("Запустить с уступкой"));
   await screen.findByText(/Преподаватель №15/);
   expect(calls.find(c => c.url.endsWith("/runs"))?.body).toEqual(contract.request);
+});
+
+test("первый расчёт можно остановить по номеру до появления вариантов", async () => {
+  const calls = mockApi({firstRun: true, canStop: true});
+  render(<App pollMs={60000} />);
+  fireEvent.click(await screen.findByText("Расширенные настройки расчёта"));
+  fireEvent.change(screen.getByLabelText("Номер расчёта"), {target: {value: "31"}});
+  fireEvent.click(screen.getByText("Открыть расчёт"));
+  const stop = await screen.findByRole("button", {name: "Остановить и сохранить найденное"});
+  fireEvent.click(stop);
+  await screen.findByText(/остановка запрошена/);
+  expect((stop as HTMLButtonElement).disabled).toBe(true);
+  expect(calls.filter(c => c.method === "POST").map(c => c.url)).toEqual(["/api/v1/runs/31/cancel"]);
+});
+
+test("без права изменения запуска остановка недоступна", async () => {
+  mockApi();
+  render(<App pollMs={60000} />);
+  await lesson();
+  fireEvent.click(screen.getByText("Расширенные настройки расчёта"));
+  fireEvent.change(screen.getByLabelText("Номер расчёта"), {target: {value: "31"}});
+  fireEvent.click(screen.getByText("Открыть расчёт"));
+  await screen.findByRole("heading", {name: "Расчёт №31"});
+  expect(screen.queryByRole("button", {name: "Остановить и сохранить найденное"})).toBeNull();
 });
 
 test("открывает расчёт по номеру и показывает фактическую уступку без нового запуска", async () => {

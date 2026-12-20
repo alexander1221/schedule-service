@@ -80,6 +80,10 @@ class FakeApi(BaseHTTPRequestHandler):
         if self.headers.get("Authorization") != f"Bearer {TOKEN}":
             return self._send(401, {"detail": "Unauthorized"})
         p = self.path
+        if (method, p) == ("POST", "/api/v1/runs/17/cancel"):
+            return self._send(
+                200, {"id": 17, "status": "running", "status_label": "в работе", "cancel_requested": True}
+            )
         if (method, p) == ("GET", "/api/v1/semesters/1/teachers/15/rules"):
             return self._send(200, json.loads((ROOT / "frontend/src/rules-contract.json").read_text(encoding="utf-8")))
         if (method, p) in {("POST", "/api/v1/semesters/1/runs"), ("GET", "/api/v1/runs/41")}:
@@ -196,9 +200,19 @@ def test_tools_listed_with_schema_and_hints(api_url):
     assert f(ann, "readOnlyHint", "read_only_hint") is False
     assert f(tools["semesters"].annotations, "readOnlyHint", "read_only_hint") is True
     assert f(tools["teacher_rules"].annotations, "readOnlyHint", "read_only_hint") is True
+    assert f(tools["stop_run"].annotations, "readOnlyHint", "read_only_hint") is False
     assert f(tools["unpin_lesson"].annotations, "destructiveHint", "destructive_hint") is True
     week = f(tools["schedule"], "inputSchema", "input_schema")["properties"]["week"]
     assert set(week.get("enum", [])) == {"odd", "even"}
+
+
+def test_stop_run_reports_pending_cancellation(api_url):
+    async def body(s):
+        return await s.call_tool("stop_run", {"run_id": 17})
+
+    result = session_run(api_url, body)
+    assert not f(result, "isError", "is_error")
+    assert "Расчёт 17" in text(result) and "остановка запрошена" in text(result)
 
 
 def test_teacher_rules_lookup(api_url):

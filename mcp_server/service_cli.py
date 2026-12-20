@@ -7,7 +7,15 @@ import sys
 from typing import Any
 from urllib.parse import urlsplit
 
-from .calculations import departure_text, describe, gap_report_text, scenario_text, start_run, teacher_rules_text
+from .calculations import (
+    departure_text,
+    describe,
+    gap_report_text,
+    scenario_text,
+    start_run,
+    stop_summary,
+    teacher_rules_text,
+)
 from .client import ApiClient, ApiError
 
 
@@ -77,6 +85,7 @@ def main(argv: list[str] | None = None) -> int:
             command.add_argument("--default-preset", action="store_true")
             command.add_argument("--default-workers", action="store_true")
     commands.add_parser("status").add_argument("id", type=int)
+    commands.add_parser("stop", help="Снять с очереди или запросить остановку расчёта").add_argument("id", type=int)
     args = parser.parse_args(argv)
     try:
         url = urlsplit(args.server)
@@ -94,6 +103,10 @@ def main(argv: list[str] | None = None) -> int:
         if not token:
             raise ApiError("Задайте RASPISANIE_TOKEN")
         api = ApiClient(args.server, token)
+        if args.action == "stop":
+            run = api.post(f"/runs/{args.id}/cancel")
+            print(json.dumps(run, ensure_ascii=False) if args.json else stop_summary(run))
+            return 0
         if args.action == "teacher-rules":
             data = api.get(f"/semesters/{args.semester}/teachers/{args.teacher}/rules")
             print(json.dumps(data, ensure_ascii=False) if args.json else teacher_rules_text(data))

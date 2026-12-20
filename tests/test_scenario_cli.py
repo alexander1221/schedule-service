@@ -1,7 +1,36 @@
 import json
 from unittest.mock import patch
 
+import pytest
+
 from mcp_server.service_cli import ApiClient, main
+
+
+@pytest.mark.parametrize(
+    ("status", "label", "pending"),
+    [
+        ("queued", "в очереди", False),
+        ("running", "в работе", True),
+        ("cancelled", "остановлено", False),
+        ("done", "готово", False),
+        ("failed", "ошибка", False),
+    ],
+)
+def test_stop_posts_once_and_reports_actual_state(monkeypatch, capsys, status, label, pending):
+    monkeypatch.setenv("RASPISANIE_TOKEN", "test")
+    response = dict(id=17, status=status, status_label=label, cancel_requested=pending)
+    for flags in ([], ["--json"]):
+        with patch.object(ApiClient, "post", return_value=response) as post, patch.object(ApiClient, "get") as get:
+            assert main(["--server", "http://localhost", *flags, "stop", "17"]) == 0
+            post.assert_called_once_with("/runs/17/cancel")
+            get.assert_not_called()
+        captured = capsys.readouterr()
+        assert not captured.err
+        if flags:
+            assert json.loads(captured.out) == response
+        else:
+            assert "17" in captured.out and label in captured.out
+            assert ("остановка запрошена" in captured.out) == pending
 
 
 def test_scenario_edit_replaces_allowance_in_one_patch(monkeypatch):
