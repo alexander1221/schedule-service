@@ -248,9 +248,11 @@ def precheck(p: Problem) -> list[Finding]:
             for number, active in scoped.periods(tl.MAX_DAY):
                 occupied: dict[int, set[str]] = defaultdict(set)
                 for pin in pinned:
-                    if pin.item_id in active and pin.week in (Week.BOTH, p.week_parity(number)):
-                        if slot := p.grid.slot_by_id.get(pin.slot_id):
-                            occupied[slot.day].add(slot.id)
+                    if pin.item_id not in active or pin.week not in (Week.BOTH, p.week_parity(number)):
+                        continue
+                    pinned_slot = p.grid.slot_by_id.get(pin.slot_id)
+                    if pinned_slot is not None:
+                        occupied[pinned_slot.day].add(pinned_slot.id)
                 for day, ids in occupied.items():
                     limit, hard = p.teacher_limit(t.id, day)
                     if hard and limit is not None and day not in reported:
