@@ -68,17 +68,17 @@ def build_problem(sem: m.Semester) -> d.Problem:
     items_qs = (
         m.WorkloadItem.objects.filter(semester=sem)
         .exclude(pk__in=skip_items)
-        .select_related("discipline", "room_type")
+        .select_related("discipline__department", "room_type")
         .prefetch_related("teachers", "groups", "subgroups", "required_equipment")
-        .order_by("id")
+        .order_by("discipline__name", "id")
     )
+    # Порядок дисциплин задаёт сортировка БД, порядок нагрузки в снимке — первичный ключ.
+    used_disciplines = {it.discipline_id: it.discipline for it in items_qs}
     items: list[d.WorkloadItem] = []
     used_teachers: set[int] = set()
-    used_disciplines: set[int] = set()
-    for it in items_qs:
+    for it in sorted(items_qs, key=lambda row: row.pk):
         tids = [t.pk for t in it.teachers.all()]
         used_teachers |= set(tids)
-        used_disciplines.add(it.discipline_id)
         items.append(
             d.WorkloadItem(
                 id=str(it.pk),
@@ -148,7 +148,7 @@ def build_problem(sem: m.Semester) -> d.Problem:
     ]
     disciplines = [
         d.Discipline(str(x.pk), x.name, x.difficulty, x.department.name if x.department else "")
-        for x in m.Discipline.objects.filter(pk__in=used_disciplines).select_related("department")
+        for x in used_disciplines.values()
     ]
     room_types = [d.RoomType(t.code, t.name) for t in m.RoomType.objects.all()]
     rooms = [
