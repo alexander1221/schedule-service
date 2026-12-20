@@ -19,6 +19,7 @@ export function Calculation({ semester, selected, run, onRun, fail }: Props) {
   const [list, setList] = useState<Scenario[] | null>(null);
   const [current, setCurrent] = useState<ScenarioHistory | null>(null);
   const [dirty, setDirty] = useState(false);
+  const [formVersion, setFormVersion] = useState(0);
   const settings = current?.options;
 
   async function manage(action: () => Promise<void>) {
@@ -36,6 +37,12 @@ export function Calculation({ semester, selected, run, onRun, fail }: Props) {
     const item = id ? await api.scenario(id) : null;
     if (item && item.semester_id !== semester) throw new Error("Сценарий другого семестра");
     if (item?.options.visit_allowance || item?.options.teacher_allowances?.length) setTeachers(await api.teachers(semester));
+    restoreForm(item);
+  }
+
+  function restoreForm(item: ScenarioHistory | null) {
+    // Заново создаём поля с defaultValue даже при той же редакции сценария.
+    setFormVersion(version => version + 1);
     setLimits(item?.options.teacher_allowances ?? []);
     setAllow(Boolean(item?.options.visit_allowance));
     setCurrent(item);
@@ -92,7 +99,7 @@ export function Calculation({ semester, selected, run, onRun, fail }: Props) {
           </p>)}
         </details>
       </section>}
-      <form key={current ? current.id + "-" + current.revision : "new"} onChange={() => setDirty(true)} onSubmit={(event) => {
+      <form key={"settings-" + formVersion} onChange={() => setDirty(true)} onSubmit={(event) => {
         event.preventDefault();
         const data = new FormData(event.currentTarget);
         const options = Object.fromEntries(
@@ -158,6 +165,9 @@ export function Calculation({ semester, selected, run, onRun, fail }: Props) {
         <label>Название сценария <input name="scenarioName" maxLength={100} defaultValue={current?.name} /></label>
         <button value="save" disabled={pending}>{current ? "Сохранить изменения" : "Сохранить сценарий"}</button>
         {current && <button value="copy" disabled={pending}>Сохранить копию</button>}
+        <button type="button" disabled={pending || !dirty} onClick={() => restoreForm(current)}>
+          {current ? "Вернуть редакцию №" + current.revision : "Сбросить настройки"}
+        </button>
       </form>
       <form onSubmit={(event) => {
         event.preventDefault();

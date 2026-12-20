@@ -447,6 +447,43 @@ test("не отправляет недопустимую неделю и пок�
   expect(screen.queryByText("Запустить сохранённый сценарий")).toBeNull();
 });
 
+test("возврат к открытой редакции восстанавливает параметры без записи на сервер", async () => {
+  const calls = mockApi();
+  render(<App />);
+  await lesson();
+  fireEvent.click(screen.getByText("Расширенные настройки расчёта"));
+  fireEvent.click(screen.getByText("Сценарии семестра"));
+  fireEvent.change(await screen.findByLabelText(/Открыть сценарий/), { target: { value: "8" } });
+  await screen.findByText(/Данные семестра изменились/);
+  fireEvent.change(screen.getByLabelText(/Начальное число/), { target: { value: "0" } });
+  fireEvent.change(screen.getByLabelText("Название сценария"), { target: { value: "Опыт" } });
+  fireEvent.click(screen.getByLabelText(/Разрешить одну пару/));
+  await screen.findByText("Иванова · №15");
+  const start = screen.getByText("Запустить сохранённый сценарий") as HTMLButtonElement;
+  expect(start.disabled).toBe(true);
+  const count = calls.length;
+  fireEvent.click(screen.getByText("Вернуть редакцию №1"));
+  expect((screen.getByLabelText(/Начальное число/) as HTMLInputElement).value).toBe("7");
+  expect((screen.getByLabelText("Название сценария") as HTMLInputElement).value).toBe("Строгий");
+  expect(screen.queryByLabelText("Кому")).toBeNull();
+  expect(start.disabled).toBe(false);
+  expect(calls).toHaveLength(count);
+});
+
+test("сброс новой формы удаляет отступления и недопустимые значения", async () => {
+  const calls = mockApi();
+  render(<App />);
+  await lesson();
+  fireEvent.click(screen.getByText("Расширенные настройки расчёта"));
+  fireEvent.change(screen.getByLabelText("Секунд на вариант"), { target: { value: "1" } });
+  fireEvent.click(screen.getByText("Добавить отступление"));
+  await screen.findByText("Иванова · №15");
+  fireEvent.click(screen.getByText("Сбросить настройки"));
+  expect((screen.getByLabelText("Секунд на вариант") as HTMLInputElement).value).toBe("");
+  expect(screen.queryByText("Удалить отступление")).toBeNull();
+  expect(calls.some(c => c.method === "POST")).toBe(false);
+});
+
 test("сценарий открывается по номеру, копируется с уступкой и запускается после изменения", async () => {
   const calls = mockApi();
   render(<App />);
