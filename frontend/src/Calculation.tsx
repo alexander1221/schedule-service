@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { api } from "./api";
-import { TeacherLimits, allowanceSummary, ruleNames } from "./TeacherLimits";
+import { TeacherLimits, allowanceSummary, departureNames, isGapRule } from "./TeacherLimits";
 import type { TeacherAllowance, Run, Scenario, ScenarioHistory } from "./types";
 
 type Props = {
@@ -153,7 +153,7 @@ export function Calculation({ semester, selected, run, onRun, fail }: Props) {
         {!allow && <TeacherLimits rules={limits} teachers={teachers}
           loadTeachers={() => api.teachers(semester).then(setTeachers).catch(fail)}
           update={items => { setLimits(items); setDirty(true); }} />}
-        {!current && <button disabled={pending}>{allow || limits.length ? "Запустить с уступкой" : "Запустить строгий расчёт"}</button>}
+        {!current && !limits.some(a => isGapRule(a.rule)) && <button disabled={pending}>{allow || limits.length ? "Запустить с уступкой" : "Запустить строгий расчёт"}</button>}
         <label>Название сценария <input name="scenarioName" maxLength={100} defaultValue={current?.name} /></label>
         <button value="save" disabled={pending}>{current ? "Сохранить изменения" : "Сохранить сценарий"}</button>
         {current && <button value="copy" disabled={pending}>Сохранить копию</button>}
@@ -182,7 +182,9 @@ export function Calculation({ semester, selected, run, onRun, fail }: Props) {
               Вариант №{id} · штраф {run.variant_scores?.[id] ?? "не рассчитан"}
               {entries && (entries.length ? entries.map((d,i) => (
                 <span key={i}>
-                  <br />{d.rule && `№${d.teacher_id} · ${ruleNames[d.rule]} · `}Неделя {d.week}{d.day && `, день ${d.day}`}, слоты {d.slots.join(", ")} — {d.actual} из {d.baseline}
+                  <br />{d.rule && `№${d.teacher_id} · ${departureNames[d.rule]} · `}Неделя {d.week}{d.day && `, день ${d.day}`}, слоты {d.slots.join(", ")} — {d.rule === "teacher_gap_draft" ? `окно ${d.actual} мин, требуется согласие` :
+                    d.rule?.startsWith("teacher_gap_extension_") ? `${d.actual}, согласовано до ${d.baseline}. Требуется новое согласие.` :
+                    `${d.actual} из ${d.baseline}`}
                 </span>
               )) : " · Уступка не потребовалась")}
             </p>

@@ -20,7 +20,7 @@ from typing import Any
 from django.conf import settings
 from django.core.exceptions import ValidationError
 from django.core.validators import MaxValueValidator, MinValueValidator
-from django.db import models
+from django.db import models, transaction
 
 from scheduler.domain import DAY_NAMES, DEFAULT_PAIRS, PREF_ONLINE_ONLY
 
@@ -1037,3 +1037,80 @@ class SolveRun(models.Model):
 
         end = self.finished_at or timezone.now()
         return (end - self.started_at).total_seconds()
+
+
+class TeacherGapDecision(models.Model):
+    """Последняя запись для пары семестр/преподаватель заменяет предыдущую целиком."""
+
+    semester = models.ForeignKey(Semester, models.PROTECT, verbose_name="семестр")
+    teacher = models.ForeignKey(Teacher, models.PROTECT, verbose_name="преподаватель")
+    author = models.ForeignKey(settings.AUTH_USER_MODEL, models.PROTECT, editable=False, verbose_name="автор")
+    created_at = models.DateTimeField("время", auto_now_add=True)
+    reason = models.TextField("основание")
+    granted = models.BooleanField("согласие действует", default=False)
+    minutes = models.PositiveSmallIntegerField("минут на окно с обедом", null=True, blank=True)
+    per_day = models.PositiveSmallIntegerField("окон в день", null=True, blank=True)
+    per_week = models.PositiveSmallIntegerField("окон в неделю", null=True, blank=True)
+    max_minutes = models.PositiveSmallIntegerField(
+        "согласованный максимум минут", null=True, blank=True, help_text="Пусто — основной лимит минут обязателен"
+    )
+    max_per_day = models.PositiveSmallIntegerField(
+        "согласованный максимум окон в день", null=True, blank=True, help_text="Пусто — дневной лимит обязателен"
+    )
+    max_per_week = models.PositiveSmallIntegerField(
+        "согласованный максимум окон в неделю", null=True, blank=True, help_text="Пусто — недельный лимит обязателен"
+    )
+
+    class Meta:
+        verbose_name = "решение об окнах преподавателя"
+        verbose_name_plural = "решения об окнах преподавателей"
+        default_permissions = ("add", "view")
+        indexes = [models.Index(fields=["semester", "teacher", "-id"])]
+        constraints = [
+            models.CheckConstraint(
+                condition=(
+                    models.Q(granted=False, minutes=None, per_day=None, per_week=None)
+                    | models.Q(
+                        granted=True,
+                        minutes__isnull=False,
+                        minutes__gt=0,
+                        per_day__isnull=False,
+                        per_day__gt=0,
+                        per_week__isnull=False,
+                        per_week__gt=0,
+                    )
+                ),
+                name="gap_decision_complete_limits",
+            ),
+            *[
+                models.CheckConstraint(
+                    condition=models.Q(**{f"max_{key}__isnull": True})
+                    | models.Q(granted=True, **{f"max_{key}__gt": models.F(key)}),
+                    name=f"gap_max_{key}_above_target",
+                )
+                for key in ("minutes", "per_day", "per_week")
+            ],
+        ]
+
+    def clean(self) -> None:
+        self.reason = self.reason.strip()
+        if not self.reason:
+            raise ValidationError({"reason": "Укажите основание решения."})
+        limits = (self.minutes, self.per_day, self.per_week)
+        if self.granted and not all(limits):
+            raise ValidationError("Для согласия нужны три положительных лимита.")
+        for key in ("minutes", "per_day", "per_week"):
+            maximum = getattr(self, f"max_{key}")
+            target = getattr(self, key)
+            if maximum is not None and (not self.granted or not target or maximum <= target):
+                raise ValidationError({f"max_{key}": "Укажите максимум выше основного лимита при согласии."})
+        if not self.granted and any(value is not None for value in limits):
+            raise ValidationError("При отзыве оставьте все лимиты пустыми.")
+
+    def save(self, *args: Any, **kwargs: Any) -> None:
+        if self.pk is not None:
+            raise ValidationError("Добавьте новое решение вместо изменения записи.")
+        self.full_clean()
+        with transaction.atomic():
+            Semester.objects.select_for_update().get(pk=self.semester_id)
+            super().save(*args, **kwargs)

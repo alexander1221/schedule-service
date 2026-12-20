@@ -113,7 +113,10 @@ export interface CheckResult {
 }
 
 export interface TeacherAllowance {
-  rule: "teacher_min_day" | "teacher_max_day" | "teacher_max_consec" | "teacher_min_visits" | "teacher_max_visits";
+  rule: "teacher_min_day" | "teacher_max_day" | "teacher_max_consec" | "teacher_min_visits" | "teacher_max_visits" | "teacher_gap_draft" | "teacher_gap_extension";
+  minutes?: number;
+  per_day?: number;
+  per_week?: number;
   teacher_id: string | null;
   department: string | null;
   from_week: number;
@@ -136,7 +139,7 @@ export interface Run {
   workers: number;
   name_prefix: string;
   visit_allowance?: { teacher_id: string; from_week: number; minimum: number } | null;
-  departures?: Record<string, { rule?: TeacherAllowance["rule"]; teacher_id: string; week: number; day: number | null; slots: string[]; actual: number; baseline: number }[]>;
+  departures?: Record<string, { rule?: TeacherAllowance["rule"] | "teacher_gap_extension_minutes" | "teacher_gap_extension_day" | "teacher_gap_extension_week"; teacher_id: string; week: number; day: number | null; slots: string[]; actual: number; baseline: number }[]>;
   variants_requested: number;
   time_limit_s: number;
   id: number;

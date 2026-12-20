@@ -33,7 +33,7 @@ const grid = {
   })),
 };
 
-function mockApi(opts: { me401?: boolean; draft?: boolean; rebuildConflict?: boolean; rejectAllowance?: boolean } = {}) {
+function mockApi(opts: { gapCheck?: boolean; me401?: boolean; draft?: boolean; rebuildConflict?: boolean; rejectAllowance?: boolean } = {}) {
   const calls: Call[] = [];
   let runPolls = 0;
   let scenario = {
@@ -120,11 +120,15 @@ function mockApi(opts: { me401?: boolean; draft?: boolean; rebuildConflict?: boo
       return json(200, {
         gaps: [{ name: "1ИТ1 · А", week_number: 3, parity: "odd", day: 2, after_pair: 2, before_pair: 4, minutes: 140, lunch_minutes: 40, day_count: 1, week_count: 2 }],
         ok: false,
-        hard: [
+        hard: opts.gapCheck ? [
+          { code: "teacher_gap_minutes", message: "140 минут, предел 120", slot: "2-4", week: "odd", items: [5] },
+        ] : [
           { code: "teacher_conflict", message: "Иванова А.А.: Вт 2 — занята", slot: "2-2", week: "odd", items: [5] },
           { code: "group_conflict", message: "Группа 1ИТ1: накладка в Ср 1 (чёт.)", slot: "3-1", week: "even", items: [9] },
         ],
-        warnings: [],
+        warnings: opts.gapCheck ? [
+          { code: "teacher_gap_day", message: "Два окна, желательно одно", slot: "2-4", week: "odd", items: [5] },
+        ] : [],
         total: 130,
         base_total: 100,
         delta: 30,
@@ -463,4 +467,46 @@ test("окно подгруппы включает обед", async () => {
   await screen.findByText(/140 мин \(включая обед 40 мин\)/);
   fireEvent.change(screen.getByLabelText("Группа или преподаватель"), { target: { value: "Петров" } });
   expect(screen.queryByText(/140 мин/)).toBeNull();
+});
+
+test("окна без согласия доступны только в сохранённом сценарии с тремя пределами", async () => {
+  const calls = mockApi();
+  render(<App />);
+  await lesson();
+  fireEvent.click(screen.getByText("Расширенные настройки расчёта"));
+  fireEvent.click(screen.getByText("Добавить отступление"));
+  await screen.findByText("Иванова · №15");
+  const controls = within(screen.getByRole("group", { name: "Отступление 1" }));
+  const change = (label: string, value: string) => fireEvent.change(controls.getByLabelText(label), { target: { value } });
+  change("Правило", "teacher_gap_draft");
+  change("Преподаватель", "15");
+  expect(screen.queryByText("Запустить с уступкой")).toBeNull();
+  expect(controls.queryByLabelText("Кафедра")).toBeNull();
+  fireEvent.change(screen.getByLabelText("Название сценария"), { target: { value: "Проверка окон" } });
+  change("Минут на окно с обедом", "140");
+  change("Окон за день", "1");
+  fireEvent.click(screen.getByText("Сохранить сценарий"));
+  expect(calls.some(c => c.method === "POST")).toBe(false);
+  change("Окон за неделю", "2");
+  fireEvent.click(screen.getByText("Сохранить сценарий"));
+  await waitFor(() => expect(calls.find(c => c.method === "POST" && c.url.endsWith("/scenarios"))?.body)
+    .toMatchObject({options:{teacher_allowances:[
+      {rule:"teacher_gap_draft", teacher_id:"15", minutes:140, per_day:1, per_week:2},
+    ]}}));
+});
+
+test("проверка окон отделяет блокировку от пожеланий и позволяет обновить согласия", async () => {
+  const calls = mockApi({gapCheck:true});
+  render(<App />);
+  await lesson();
+  fireEvent.click(screen.getByText("Окна"));
+  fireEvent.click(screen.getByRole("button", {name:"Показать окна"}));
+  await screen.findByText("Окна препятствуют утверждению");
+  expect(screen.getByText("140 минут, предел 120")).toBeTruthy();
+  fireEvent.click(screen.getByText(/Превышены пожелания/));
+  expect(screen.getByText("Два окна, желательно одно")).toBeTruthy();
+  const checks = () => calls.filter(c => c.url.endsWith("/check")).length;
+  const before = checks();
+  fireEvent.click(screen.getByRole("button", {name:"Обновить проверку"}));
+  await waitFor(() => expect(checks()).toBe(before + 1));
 });

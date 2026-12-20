@@ -9,6 +9,21 @@ def synthetic(db):
     """Небольшой синтетический семестр в БД: (семестр, карта id, посаженное расписание, исходная задача)."""
     g = generate(GenParams(seed=3, n_groups=6, n_teachers=14, courses=2, n_blocks=1, n_merges=0, n_pins=1))
     sem, ids = import_problem(g.problem, "Тестовый семестр")
+    from accounts.models import User
+    from timetable.models import TeacherGapDecision
+
+    author = User.objects.create_user("synthetic@example.org")
+    for key, limits in g.problem.gap_limits.items():
+        TeacherGapDecision.objects.create(
+            semester=sem,
+            teacher_id=ids.teachers[key],
+            author=author,
+            reason="Синтетический эталон",
+            granted=True,
+            minutes=limits.minutes,
+            per_day=limits.per_day,
+            per_week=limits.per_week,
+        )
     return sem, ids, g.planted, g.problem
 
 

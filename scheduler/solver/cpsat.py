@@ -555,6 +555,66 @@ class _Builder:
 
     # ------------------------------------------------------------ преподаватели
 
+    def _teacher_gaps(self, scoped: tl.TeacherLimits, units: list[Unit]) -> list[Lit]:
+        p = self.p
+        teacher = scoped.key
+        costs: list[Lit] = []
+        target = p.gap_limits.get(teacher)
+        ceiling = target.ceiling() if target else None
+        days = [p.grid.day_slots(day) for day in p.grid.days]
+        if (
+            target
+            and not scoped.scoped(tl.GAP_EXTENSION)
+            and sum(map(len, days)) <= target.per_week
+            and all(
+                len(slots) <= target.per_day and (not slots or slots[-1].start_min - slots[0].end_min <= target.minutes)
+                for slots in days
+            )
+        ):
+            return costs
+        ids = {it.id for u in units for it in u.items if teacher in it.teacher_ids}
+        for number in scoped.gap_weeks(ids):
+            draft = scoped.draft_limits(number)
+            limits = draft or ceiling
+            parity = p.week_parity(number)
+            active = [u for u in units if any(it.id in ids and p.active_in_week(it, number) for it in u.items)]
+            if not active:
+                continue
+            weekly: list[Expr] = []
+            for slots in days:
+                busy: list[Expr] = [sum(u.o[s.id, parity] for u in active if (s.id, parity) in u.o) for s in slots]
+                daily: list[Expr] = []
+                for i, left in enumerate(slots):
+                    for j in range(i + 2, len(slots)):
+                        # Ровно одно окно между занятыми краями без занятий внутри.
+                        pair = busy[i] + busy[j] - sum(busy[i + 1 : j]) - 1
+                        minutes = slots[j].start_min - left.end_min
+                        if limits is None or minutes > limits.minutes:
+                            self.m.add(pair <= 0)
+                            continue
+                        window = self._pos(f"window[{teacher},{number},{left.id},{j}]", pair, 1)
+                        daily.append(window)
+                        if target and minutes > target.minutes:
+                            self.crit[Crit.TEACHER_GAPS].append(window)
+                        if draft and (not ceiling or minutes > ceiling.minutes):
+                            costs.append(window)
+                if limits and daily:
+                    self.m.add(sum(daily) <= limits.per_day)
+                    weekly.extend(daily)
+                    if target and ceiling:
+                        self._gap_excess(daily, target.per_day, ceiling.per_day, limits.per_day, costs)
+            if limits and weekly:
+                self.m.add(sum(weekly) <= limits.per_week)
+                if target and ceiling:
+                    self._gap_excess(weekly, target.per_week, ceiling.per_week, limits.per_week, costs)
+        return costs
+
+    def _gap_excess(self, gaps: list[Expr], target: int, ceiling: int, bound: int, costs: list[Lit]) -> None:
+        if bound > target:
+            self.crit[Crit.TEACHER_GAPS].append(self._pos("gap_target", sum(gaps) - target, bound - target))
+        if bound > ceiling:
+            costs.append(self._pos("gap_extension", sum(gaps) - ceiling, bound - ceiling))
+
     def _teachers(self) -> None:
         p, m = self.p, self.m
         by_t: dict[str, list[Unit]] = defaultdict(list)
@@ -645,7 +705,7 @@ class _Builder:
     def _scoped_limits(self, limits: tl.TeacherLimits, units: list[Unit]) -> None:
         p = self.p
         teacher = limits.key
-        costs: list[Lit] = []
+        costs = self._teacher_gaps(limits, units)
 
         def constrain(name: str, excess: Expr, delta: int, criterion: Crit) -> None:
             self.m.add(excess <= delta)

@@ -31,8 +31,16 @@ def test_roundtrip_preserves_semantics(synthetic):
 
 def test_build_problem_query_count_is_constant(synthetic, django_assert_max_num_queries):
     sem = synthetic[0]
+    department = m.Department.objects.create(name="Кафедра для проверки загрузки")
+    m.Discipline.objects.update(department=department)
     with django_assert_max_num_queries(25):
-        build_problem(sem)
+        problem = build_problem(sem)
+    assert [int(item.id) for item in problem.items] == sorted(int(item.id) for item in problem.items)
+    ids = {int(item.discipline_id) for item in problem.items}
+    assert [int(d.id) for d in problem.disciplines] == list(
+        m.Discipline.objects.filter(pk__in=ids).values_list("pk", flat=True)
+    )
+    assert all(d.department == department.name for d in problem.disciplines)
 
 
 def test_snapshot_json_roundtrip(synthetic):

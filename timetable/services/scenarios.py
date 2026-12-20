@@ -20,6 +20,8 @@ def digest(source: dict[str, Any]) -> str:
     # Сохранённые до миграции 0020 сценарии не должны сообщать об изменении
     # нагрузки только из-за новых полей с пустыми значениями.
     problem = source["problem"].copy()
+    if not problem.get("gap_limits"):
+        problem.pop("gap_limits", None)
     if not problem.get("teacher_allowances"):
         problem.pop("teacher_allowances", None)
     for collection, optional in (("teachers", "forbid_allowances"), ("disciplines", "department")):

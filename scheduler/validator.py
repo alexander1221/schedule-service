@@ -26,8 +26,10 @@ from .domain import (
     Schedule,
     Slot,
     Week,
+    slot_id,
     weeks_of,
 )
+from .gaps import schedule_gaps
 
 WEEK_RU = {Week.ODD: "нечёт.", Week.EVEN: "чёт.", Week.BOTH: "еженед."}
 
@@ -292,6 +294,75 @@ def validate(
                 t_items[(t, k, sid)] += e.item_ids
                 if e.needs_room:
                     t_onsite.add((t, k, sid))
+
+    counted: set[tuple[str, int, int]] = set()
+    for gap in schedule_gaps(p, good, teachers_only=True):
+        target = p.gap_limits.get(gap.entity_id)
+        ceiling = target.ceiling() if target else None
+        draft = tl.TeacherLimits(p, gap.entity_id).draft_limits(gap.week_number)
+        gap_limits = draft or ceiling
+        where = f"{gap.name}, неделя {gap.week_number}, день {gap.day}, пары {gap.after_pair}–{gap.before_pair}"
+        edge = slot_id(gap.day, gap.before_pair)
+        gap_members = tuple(
+            iid
+            for iid in t_items[gap.entity_id, Week(gap.parity), edge]
+            if p.active_in_week(p.item_by_id[iid], gap.week_number)
+        )
+        if gap_limits is None:
+            message = f"{where}: нет согласия на окно ({gap.minutes} мин)"
+            hard(Violation("teacher_gap_consent", message, edge, gap.parity, gap_members))
+            continue
+        if draft and not ceiling:
+            rep.departures.append(
+                dict(
+                    rule=tl.GAP_DRAFT,
+                    teacher_id=gap.entity_id,
+                    week=gap.week_number,
+                    day=gap.day,
+                    slots=[slot_id(gap.day, gap.after_pair), edge],
+                    baseline=0,
+                    actual=gap.minutes,
+                )
+            )
+        for field_name, gap_key, gap_actual, gap_unit in (
+            ("minutes", "minutes", gap.minutes, "минут"),
+            ("per_day", "day", gap.day_count, "окон за день"),
+            ("per_week", "week", gap.week_count, "окон за неделю"),
+        ):
+            if gap_key != "minutes":
+                period_key = (gap.entity_id, gap.week_number, gap.day if gap_key == "day" else 0)
+                if period_key in counted:
+                    continue
+                counted.add(period_key)
+            gap_bound = getattr(gap_limits, field_name)
+            if gap_actual > gap_bound:
+                message = f"{where}: {gap_unit} {gap_actual}, предел {gap_bound}"
+                hard(Violation(f"teacher_gap_{gap_key}", message, edge, gap.parity, gap_members))
+                continue
+            if not target or not ceiling:
+                continue
+            preferred = getattr(target, field_name)
+            if gap_actual <= preferred:
+                continue
+            allowed = getattr(ceiling, field_name)
+            amount = 1 if gap_key == "minutes" else gap_actual - preferred
+            rep.breakdown[Crit.TEACHER_GAPS] += amount
+            message = f"{where}: {gap_unit} {gap_actual}, цель {preferred}, согласовано до {allowed}"
+            rep.issues.append(Issue(Crit.TEACHER_GAPS, amount, message))
+            rep.warnings.append(Violation(f"teacher_gap_{gap_key}", message, edge, gap.parity, gap_members))
+            if gap_actual > allowed:
+                rep.departures.append(
+                    dict(
+                        rule=f"{tl.GAP_EXTENSION}_{gap_key}",
+                        teacher_id=gap.entity_id,
+                        week=gap.week_number,
+                        day=None if gap_key == "week" else gap.day,
+                        slots=[slot_id(gap.day, gap.after_pair), edge],
+                        baseline=allowed,
+                        actual=gap_actual,
+                    )
+                )
+
     for (t, k, sid), c in t_busy.items():
         tn = p.teacher_by_id[t].name
         if c > 1:

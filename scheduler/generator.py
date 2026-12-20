@@ -23,6 +23,7 @@ from .domain import (
     Assignment,
     Discipline,
     Format,
+    GapLimits,
     Group,
     LessonKind,
     Merge,
@@ -554,6 +555,8 @@ def generate(params: GenParams | None = None) -> Generated:
         courses=courses,
         groups=groups,
         teachers=teachers,
+        # Только для синтетики. Импорт в семестр не переносит согласия.
+        gap_limits={t.id: GapLimits(1440, 24, 168) for t in teachers},
         disciplines=disciplines,
         room_types=room_types,
         rooms=rooms,

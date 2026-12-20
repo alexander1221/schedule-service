@@ -1,5 +1,5 @@
 from scheduler.criteria import Crit
-from scheduler.domain import Assignment, DayLimit, Pin, Schedule, Week
+from scheduler.domain import Assignment, DayLimit, GapLimits, Pin, Schedule, Week
 from scheduler.precheck import precheck
 from scheduler.serialization import problem_from_dict, problem_to_dict
 from scheduler.validator import validate
@@ -13,6 +13,7 @@ def test_hard_run_limit_allows_four_lessons_with_a_free_pair():
     t = p.teachers[0]
     t.consecutive_mode = "hard"
     t.max_consecutive = 2
+    p.gap_limits[t.id] = GapLimits(140, 1, 1)
     t.weekday_limits[3] = DayLimit(4, True)
     t.prefs = {"3-6": -2, "3-7": -2}
     for i in range(4):

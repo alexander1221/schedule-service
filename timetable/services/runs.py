@@ -28,7 +28,7 @@ from scheduler.criteria import WeightProfile
 from scheduler.domain import VisitAllowance
 from scheduler.serialization import from_dict, schedule_from_dict
 from scheduler.solver import Progress, SolveParams, SolveResult, Status
-from scheduler.teacher_limits import TeacherAllowance
+from scheduler.teacher_limits import GAP_RULES, TeacherAllowance
 
 from .. import models as m
 from .problem import ProblemBuildError, build_problem
@@ -81,6 +81,8 @@ def enqueue(
 ) -> m.SolveRun:
     """Поставить расчёт в очередь. ``start_now`` — сразу «считается» (запуск из командной строки,
     который считает сам, без обработчика). Второй активный запуск семестра → :class:`RunConflict`."""
+    if not scenario and any(a.get("rule") in GAP_RULES for a in teacher_allowances or []):
+        raise ValueError("Разрешение на несогласованные окна доступно только в сохранённом сценарии")
     if scenario and (scenario.semester_id != sem.pk or not snapshot):
         raise ValueError("Для сценария нужен снимок того же семестра")
     if (visit_allowance is not None or teacher_allowances) and not snapshot:
