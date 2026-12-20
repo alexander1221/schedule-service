@@ -118,9 +118,14 @@ def main(argv: list[str] | None = None) -> int:
                             raise ApiError(f"Нельзя одновременно задать и сбросить {key}")
                         options[key] = None
                 if args.teacher is not None or args.from_week is not None:
+                    if args.teacher_allowances is not None:
+                        raise ApiError("Нельзя совместить --teacher-allowances с --teacher или --from-week")
                     if args.strict or args.teacher is None or args.from_week is None:
                         raise ApiError("Укажите преподавателя и неделю вместе или выберите --strict")
                     options["visit_allowance"] = {"teacher_id": str(args.teacher), "from_week": args.from_week}
+                    options["teacher_allowances"] = []
+                elif options.get("teacher_allowances"):
+                    options["visit_allowance"] = None
                 elif args.strict:
                     options["visit_allowance"] = None
                     options["teacher_allowances"] = []
