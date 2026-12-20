@@ -725,7 +725,19 @@ def test_scenario_interfaces(api, dispatcher, local_transport, monkeypatch, caps
     (run,) = result["runs"]
     assert run["seed"] == 17 and run["status"] == "done"
     assert "Неделя 9" in tools["scenario_history"](sid)
+    rules = [{"rule": "teacher_min_day", "teacher_id": teacher, "from_week": 9}]
+    edit = [*flags, "scenario-edit", str(sid)]
+    original = api.get(url).json()["options"]
+    assert main([*edit, "--teacher-allowances", json.dumps(rules)]) == 0
+    scoped = api.get(url).json()["options"]
+    assert scoped["visit_allowance"] is None and scoped["teacher_allowances"]
+    assert main([*edit, "--teacher", teacher, "--from-week", "9"]) == 0
+    assert api.get(url).json()["options"] == original
+    body = {"options": {"visit_allowance": None, "teacher_allowances": rules}}
+    direct = api.patch(url, body, content_type="application/json")
+    assert direct.status_code == 200 and direct.json()["options"] == scoped
     assert main([*flags, "scenario-edit", str(sid), "--strict"]) == 0
+    assert api.get(url).json()["options"]["teacher_allowances"] == []
     assert api.get(url).json()["options"]["visit_allowance"] is None
     limited = User.objects.create_user("viewer37@example.com", "pass", is_staff=True)
     _, raw = ApiToken.issue(limited, "limited")
