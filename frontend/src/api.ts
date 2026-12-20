@@ -1,5 +1,6 @@
 // Клиент API /api/v1/ — та же сессия, что у админки; для изменений — CSRF-токен из cookie.
 import type { CheckResult, Diff, Entity, Grid, Me, Move, Prefs, Run, Scenario, ScenarioHistory, Semester, Variant, Week, Who } from "./types";
+import type { TeacherRules } from "./types";
 
 export class ApiError extends Error {
   constructor(
@@ -51,6 +52,8 @@ const q = (params: Record<string, string | number | undefined>) =>
 
 export const api = {
   teachers: (id: number) => request<{ id: number; name: string }[]>("GET", `/semesters/${id}/teachers`),
+  teacherRules: (semester: number, teacher: number) =>
+    request<TeacherRules>("GET", `/semesters/${semester}/teachers/${teacher}/rules`),
   scenarios: (id: number) => request<Scenario[]>("GET", `/semesters/${id}/scenarios`),
   scenario: (id: number) => request<ScenarioHistory>("GET", `/scenarios/${id}`),
   createScenario: (id: number, body: object) => request<Scenario>("POST", `/semesters/${id}/scenarios`, body),

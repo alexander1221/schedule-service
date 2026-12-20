@@ -9,6 +9,9 @@ if TYPE_CHECKING:
 GAP_DRAFT = "teacher_gap_draft"
 GAP_EXTENSION = "teacher_gap_extension"
 GAP_RULES = (GAP_DRAFT, GAP_EXTENSION)
+MAX_GAP_MINUTES = 1440
+MAX_GAPS_PER_DAY = 12
+MAX_GAPS_PER_WEEK = 72
 MIN_DAY = "teacher_min_day"
 MAX_DAY = "teacher_max_day"
 CONSEC = "teacher_max_consec"
@@ -90,7 +93,11 @@ def allowance_error(p: "Problem") -> str | None:
                 return "У преподавателя уже есть согласие. Уберите разрешение на несогласованные окна"
             if a.deviation != 1 or any(
                 type(value) is not int or not 1 <= value <= maximum
-                for value, maximum in ((a.minutes, 1440), (a.per_day, 12), (a.per_week, 72))
+                for value, maximum in (
+                    (a.minutes, MAX_GAP_MINUTES),
+                    (a.per_day, MAX_GAPS_PER_DAY),
+                    (a.per_week, MAX_GAPS_PER_WEEK),
+                )
             ):
                 return "Укажите пределы окна в минутах, за день и за неделю"
         elif a.rule not in (*DAILY, *WEEKLY) or not 1 <= a.deviation <= CONSTRAINTS[a.rule].max_deviation:
@@ -126,6 +133,12 @@ def allowance_error(p: "Problem") -> str | None:
         if not matched:
             return "В выбранной нагрузке нет подходящего обязательного правила без личного запрета"
     return None
+
+
+def adjusted_bound(rule: str, value: int, delta: int) -> int:
+    if value == 0:
+        return 0
+    return max(1, value - delta) if rule in LOWER else value + delta
 
 
 class TeacherLimits:
@@ -164,9 +177,7 @@ class TeacherLimits:
 
     def bound(self, rule: str, value: int, number: int, day: int | None = None) -> int:
         delta = min((a.deviation for a in self.rules if a.rule == rule and a.applies(self.p, number, day)), default=0)
-        if value == 0:
-            return 0
-        return max(1, value - delta) if rule in LOWER else value + delta
+        return adjusted_bound(rule, value, delta)
 
     def first(self, parity: str) -> int:
         return 1 if self.p.week_parity(1).value == parity else 2

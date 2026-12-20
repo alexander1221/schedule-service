@@ -122,6 +122,22 @@ export interface CheckResult {
   delta: number;
 }
 
+type GapCeiling = {minutes: number; per_day: number; per_week: number};
+export interface TeacherRules {
+  teacher_id: string;
+  name: string;
+  departments: string[];
+  first_parity: "odd" | "even";
+  final_week: number | null;
+  forbidden: boolean;
+  bounds: {rule: TeacherAllowance["rule"]; days: number[]; baseline: number; max_deviation: number; limit: number}[];
+  visit_from_week: number | null;
+  gap_rule: "teacher_gap_extension" | "teacher_gap_draft" | null;
+  draft_maximum: GapCeiling | null;
+  consent_ceiling: GapCeiling | null;
+  protected: string[];
+}
+
 export interface TeacherAllowance {
   rule: "teacher_min_day" | "teacher_max_day" | "teacher_max_consec" | "teacher_min_visits" | "teacher_max_visits" | "teacher_gap_draft" | "teacher_gap_extension";
   minutes?: number;

@@ -35,6 +35,7 @@ EXPECTED = {
     "pin_lesson",
     "unpin_lesson",
     "check_semester",
+    "teacher_rules",
     "scenarios",
     "scenario_history",
     "create_scenario",
@@ -79,6 +80,8 @@ class FakeApi(BaseHTTPRequestHandler):
         if self.headers.get("Authorization") != f"Bearer {TOKEN}":
             return self._send(401, {"detail": "Unauthorized"})
         p = self.path
+        if (method, p) == ("GET", "/api/v1/semesters/1/teachers/15/rules"):
+            return self._send(200, json.loads((ROOT / "frontend/src/rules-contract.json").read_text(encoding="utf-8")))
         if (method, p) in {("POST", "/api/v1/semesters/1/runs"), ("GET", "/api/v1/runs/41")}:
             contract = json.loads((ROOT / "frontend/src/visit-contract.json").read_text(encoding="utf-8"))
             request = contract["request"]
@@ -192,9 +195,19 @@ def test_tools_listed_with_schema_and_hints(api_url):
     ann = wish.annotations
     assert f(ann, "readOnlyHint", "read_only_hint") is False
     assert f(tools["semesters"].annotations, "readOnlyHint", "read_only_hint") is True
+    assert f(tools["teacher_rules"].annotations, "readOnlyHint", "read_only_hint") is True
     assert f(tools["unpin_lesson"].annotations, "destructiveHint", "destructive_hint") is True
     week = f(tools["schedule"], "inputSchema", "input_schema")["properties"]["week"]
     assert set(week.get("enum", [])) == {"odd", "even"}
+
+
+def test_teacher_rules_lookup(api_url):
+    async def body(s):
+        return await s.call_tool("teacher_rules", {"semester_id": 1, "teacher_id": 15})
+
+    result = session_run(api_url, body)
+    assert not f(result, "isError", "is_error")
+    assert "teacher_min_day" in text(result) and "исходно 2, предел 1" in text(result)
 
 
 def test_call_tools_and_errors(api_url):

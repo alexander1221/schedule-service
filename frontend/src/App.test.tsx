@@ -1,6 +1,7 @@
 import gapContract from "./gap-consent-contract.json";
 import teacherContract from "./teacher-contract.json";
 import departureContract from "./departure-contract.json";
+import rulesContract from "./rules-contract.json";
 // Интерфейс целиком с подменённым API: загрузка, перенос мышью и без неё, проверка, пересборка, сравнение.
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { vi } from "vitest";
@@ -35,7 +36,7 @@ const grid = {
   })),
 };
 
-function mockApi(opts: { gapCheck?: boolean; me401?: boolean; draft?: boolean; rebuildConflict?: boolean; rejectAllowance?: boolean } = {}) {
+function mockApi(opts: { gapCheck?: boolean; me401?: boolean; draft?: boolean; rebuildConflict?: boolean; rejectAllowance?: boolean; denyRules?: boolean } = {}) {
   const calls: Call[] = [];
   let runPolls = 0;
   let scenario = {
@@ -90,6 +91,8 @@ function mockApi(opts: { gapCheck?: boolean; me401?: boolean; draft?: boolean; r
         { id: 1, name: "Осень 2026", start_date: "2026-09-01", end_date: null, status: "active", days: [1, 2, 3, 4, 5], pairs: [1, 2], active_run_id: null, approved_variant_id: 7 },
       ]);
     if (p === "/semesters/1/teachers") return json(200, [{ id: 15, name: "Иванова" }]);
+    if (p === "/semesters/1/teachers/15/rules")
+      return opts.denyRules ? json(403, {detail: "Нет доступа к правилам"}) : json(200, rulesContract);
     if (p === "/semesters/1/runs") {
       if (opts.rejectAllowance) return json(400, { detail: "Личный минимум преподавателя нельзя изменить" });
       return json(201, { ...body, id: 41, semester_id: 1, status: "done", status_label: "готово", variant_ids: [], progress: {} });
@@ -440,6 +443,36 @@ test("сценарий открывается по номеру, копируе�
   fireEvent.click(screen.getByText("Запустить сохранённый сценарий"));
   await screen.findByText(/Расчёт №84/, { selector: "[aria-live=polite]" });
   expect(calls.some(c => c.method === "POST" && c.url.endsWith("/scenarios/9/runs"))).toBe(true);
+});
+
+test("просмотр пределов преподавателя не меняет сценарий", async () => {
+  const calls = mockApi();
+  render(<App />);
+  await lesson();
+  fireEvent.click(screen.getByText("Расширенные настройки расчёта"));
+  fireEvent.click(screen.getByText("Правила преподавателя"));
+  fireEvent.click(screen.getByRole("button", {name: "Загрузить преподавателей"}));
+  const teacher = await screen.findByLabelText("Преподаватель для проверки");
+  fireEvent.change(teacher, {target: {value: "15"}});
+  fireEvent.click(screen.getByRole("button", {name: "Проверить пределы"}));
+  await screen.findByText("Исходно 2, предел 1, отклонение до 1");
+  screen.getByText("Действующего согласия на окна нет.");
+  fireEvent.change(teacher, {target: {value: ""}});
+  expect(screen.queryByText("Действующего согласия на окна нет.")).toBeNull();
+  expect(calls.every(c => c.method === "GET")).toBe(true);
+});
+
+test("при отказе в доступе к правилам видна причина", async () => {
+  mockApi({denyRules: true});
+  render(<App />);
+  await lesson();
+  fireEvent.click(screen.getByText("Расширенные настройки расчёта"));
+  fireEvent.click(screen.getByText("Правила преподавателя"));
+  fireEvent.click(screen.getByRole("button", {name: "Загрузить преподавателей"}));
+  fireEvent.change(await screen.findByLabelText("Преподаватель для проверки"), {target: {value: "15"}});
+  fireEvent.click(screen.getByRole("button", {name: "Проверить пределы"}));
+  await screen.findByText(/Нет доступа к правилам/);
+  expect(screen.queryByText("Исходно 2, предел 1, отклонение до 1")).toBeNull();
 });
 
 test("индивидуальное правило сохраняет день, недели и кафедру и не допускает обратный период", async () => {
