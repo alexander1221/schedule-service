@@ -53,7 +53,7 @@ export function RoomRules({semester, editable, fail}: Props) {
         setPending(false);
       }
     }}>
-      <fieldset disabled={!editable || pending}>
+      <fieldset className="room-rules" disabled={!editable || pending}>
         <legend>Правила занятия №{item.id}</legend>
         <label>Обязательная аудитория <select name="room" defaultValue={item.required_room_id ?? ""}>
           <option value="">Любая подходящая</option>
