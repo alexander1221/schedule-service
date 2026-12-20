@@ -61,6 +61,7 @@ export default function App({ pollMs = 3000 }: { pollMs?: number }) {
   const [notice, setNotice] = useState("");
 
   const [run, setRun] = useState<Run | null>(null);
+  const [stopping, setStopping] = useState<number | null>(null);
   const [diff, setDiff] = useState<Diff | null>(null);
   const [diffError, setDiffError] = useState("");
 
@@ -201,18 +202,32 @@ export default function App({ pollMs = 3000 }: { pollMs?: number }) {
 
   // ход расчёта
   useEffect(() => {
-    if (!run || !["queued", "running"].includes(run.status)) return;
+    if (!run || run.semester_id !== semId || stopping === run.id || !["queued", "running"].includes(run.status)) return;
+    let current = true;
     const t = setTimeout(() => {
       api
         .run(run.id)
         .then((r) => {
+          if (!current) return;
           setRun(r);
-          if (!["queued", "running"].includes(r.status) && semId) loadVariants(semId);
+          if (!["queued", "running"].includes(r.status)) loadVariants(r.semester_id).catch(fail);
         })
-        .catch(fail);
+        .catch(e => { if (current) fail(e); });
     }, pollMs);
-    return () => clearTimeout(t);
-  }, [run, pollMs, semId, loadVariants, fail]);
+    return () => { current = false; clearTimeout(t); };
+  }, [run, pollMs, semId, loadVariants, fail, stopping]);
+
+  async function stopRun(target: Run) {
+    setStopping(target.id);
+    try {
+      const updated = await api.cancelRun(target.id);
+      setRun(previous => previous?.id === target.id ? updated : previous);
+    } catch (e) {
+      fail(e);
+    } finally {
+      setStopping(null);
+    }
+  }
 
   const onMove = (entry: GridEntry, day: number, pair: number, toDay: number, toPair: number) => {
     setLabels((l) => ({ ...l, ...Object.fromEntries(entry.lessons.map((x) => [x.item_id, entry.discipline])) }));
@@ -263,6 +278,15 @@ export default function App({ pollMs = 3000 }: { pollMs?: number }) {
   }
 
   const variant = variants.find((v) => v.id === variantId) ?? null;
+  const runPanel = run && run.semester_id === semId && (
+    <RunPanel
+      run={run}
+      onStop={can("change_solverun") ? () => void stopRun(run) : undefined}
+      stopping={stopping === run.id}
+      onOpen={setVariantId}
+      onCompare={compare}
+    />
+  );
   const shown = grid && sem ? applyMoves(grid, sem.days, weekNumber ? [] : moves) : [];
   // нарушения черновика, видимые на этой неделе: клетка → тексты; элементы, из-за которых нарушения
   const visible = (weekNumber ? [] : check?.hard ?? []).filter((v) => v.slot && (!v.week || v.week === week));
@@ -334,6 +358,7 @@ export default function App({ pollMs = 3000 }: { pollMs?: number }) {
         </p>
       )}
 
+      {!variant && runPanel}
       {variant && (
         <div className="layout">
           <main>
@@ -424,14 +449,7 @@ export default function App({ pollMs = 3000 }: { pollMs?: number }) {
               onRebuild={rebuild}
               onShowViolation={showViolation}
             />
-            {run && run.semester_id === semId && (
-              <RunPanel
-                run={run}
-                onStop={() => api.cancelRun(run.id).then(setRun).catch(fail)}
-                onOpen={(id) => setVariantId(id)}
-                onCompare={compare}
-              />
-            )}
+            {runPanel}
             <DiffPanel variants={variants} variantId={variant.id} diff={diff} error={diffError} onCompare={compare} />
           </aside>
         </div>

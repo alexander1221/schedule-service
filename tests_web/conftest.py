@@ -5,6 +5,19 @@ from timetable.services.problem import import_problem
 
 
 @pytest.fixture
+def dispatcher(db):
+    from django.contrib.auth.models import Group
+    from django.core.management import call_command
+
+    from accounts.models import User
+
+    call_command("init_roles")
+    user = User.objects.create_user("disp@college.example", "pass-12345-word", is_staff=True)
+    user.groups.add(Group.objects.get(name="Диспетчер"))
+    return user
+
+
+@pytest.fixture
 def synthetic(db):
     """Небольшой синтетический семестр в БД: (семестр, карта id, посаженное расписание, исходная задача)."""
     g = generate(GenParams(seed=3, n_groups=6, n_teachers=14, courses=2, n_blocks=1, n_merges=0, n_pins=1))

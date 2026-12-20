@@ -83,8 +83,17 @@ def run_parameters(run: dict[str, Any]) -> list[str]:
     return lines
 
 
+def stop_summary(run: dict[str, Any]) -> str:
+    state = f"Расчёт {run['id']}: {run['status_label']}"
+    if run["status"] == "running" and run["cancel_requested"]:
+        return state + " — остановка запрошена, найденное сохранится."
+    return state + "."
+
+
 def describe(run: dict[str, Any]) -> str:
     lines = [f"Расчёт {run['id']} · {run['status_label']}", *run_parameters(run)]
+    if run.get("status") == "running" and run.get("cancel_requested"):
+        lines[0] += " · остановка запрошена"
     rule = run.get("visit_allowance") or run.get("teacher_allowances")
     for vid in run["variant_ids"]:
         score = run.get("variant_scores", {}).get(str(vid))

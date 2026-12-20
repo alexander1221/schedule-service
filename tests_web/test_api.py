@@ -3,7 +3,6 @@
 import datetime as dt
 
 import pytest
-from django.contrib.auth.models import Group
 from django.core.management import call_command
 from django.test import Client
 from django.utils import timezone
@@ -15,14 +14,6 @@ from timetable.services.variants import save_variant
 
 pytestmark = pytest.mark.django_db
 API = "/api/v1"
-
-
-@pytest.fixture
-def dispatcher(db):
-    call_command("init_roles")
-    u = User.objects.create_user("disp@college.example", "pass-12345-word", is_staff=True)
-    u.groups.add(Group.objects.get(name="Диспетчер"))
-    return u
 
 
 @pytest.fixture

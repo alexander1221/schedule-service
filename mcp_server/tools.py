@@ -19,6 +19,7 @@ from .calculations import (
     run_parameters,
     scenario_text,
     start_run,
+    stop_summary,
     teacher_rules_text,
 )
 from .client import ApiClient, ApiError
@@ -295,6 +296,8 @@ def make_tools(api: ApiClient) -> list[ToolSpec]:
         if r.get("visit_allowance") or r.get("teacher_allowances"):
             return describe(r)
         line = f"Расчёт {run_id}: {r['status_label']}."
+        if r["status"] == "running" and r.get("cancel_requested"):
+            line += " Запрошена остановка."
         if "visit_allowance" in r:
             line += " " + " · ".join(run_parameters(r)) + "."
         p = r["progress"] or {}
@@ -315,10 +318,7 @@ def make_tools(api: ApiClient) -> list[ToolSpec]:
 
     def stop_run(run_id: int) -> str:
         """Остановить расчёт: найденное к этому моменту сохранится как вариант. Из очереди — снимается."""
-        r = api.post(f"/runs/{run_id}/cancel")
-        return f"Расчёт {run_id}: {r['status_label']}" + (
-            " — останавливается, найденное сохранится." if r["status"] == "running" else "."
-        )
+        return stop_summary(api.post(f"/runs/{run_id}/cancel"))
 
     def variants(semester_id: int) -> str:
         """Варианты расписания семестра: id, штраф (меньше — лучше), утверждён ли, сколько изменений при пересборке."""

@@ -109,7 +109,8 @@ export function MovesPanel(props: {
 
 export function RunPanel(props: {
   run: Run;
-  onStop: () => void;
+  onStop?: () => void;
+  stopping: boolean;
   onOpen: (variantId: number) => void;
   onCompare: (variantId: number, against: number) => void;
 }) {
@@ -127,8 +128,8 @@ export function RunPanel(props: {
       </p>
       {run.status === "queued" && <p className="muted">Ждёт обработчик расчётов на сервере.</p>}
       {run.message && <p className={run.status === "failed" ? "bad" : "muted"}>{run.message}</p>}
-      {active && (
-        <button type="button" onClick={props.onStop} disabled={run.cancel_requested}>
+      {active && props.onStop && (
+        <button type="button" onClick={props.onStop} disabled={props.stopping || run.cancel_requested}>
           Остановить и сохранить найденное
         </button>
       )}
