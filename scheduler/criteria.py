@@ -135,6 +135,19 @@ class WeightProfile:
     #: Только для лексикографического режима; внутри уровня — веса из ``weights``.
     lex_levels: list[list[Crit]] = field(default_factory=lambda: [list(lv) for lv in DEFAULT_LEX_LEVELS])
 
+    def slot_levels(self) -> list[list[Crit]]:
+        """Фактические уровни поиска слотов. Пропущенные критерии идут в последний уровень."""
+        crits: list[Crit] = [c for c in Crit if c not in ROOM_STAGE_CRITS]
+        if self.mode is Mode.LEXICOGRAPHIC:
+            levels: list[list[Crit]] = [list(lv) for lv in self.lex_levels if lv]
+            in_levels = {c for lv in levels for c in lv}
+            rest = [c for c in crits if c not in in_levels]
+            if rest:
+                levels = [*levels[:-1], [*levels[-1], *rest]] if levels else [rest]
+        else:
+            levels = [crits]
+        return levels
+
     def weight(self, c: Crit) -> int:
         return self.weights.get(c, 0)
 

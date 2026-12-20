@@ -62,3 +62,14 @@ def test_weights_reset_and_invalid_json(monkeypatch):
         request.assert_not_called()
         assert main([*args, "{}"]) == 0
         request.assert_called_once_with("/scenarios/7", {"name": None, "options": {"weight_overrides": {}}})
+
+
+def test_levels_require_lex(monkeypatch):
+    monkeypatch.setenv("RASPISANIE_TOKEN", "test")
+    args = ["--server", "http://localhost", "--json", "scenario-edit", "7"]
+    with patch.object(ApiClient, "patch", return_value={}) as request:
+        for flags in ([], ["--mode", "weighted"], ["--mode", "profile"]):
+            assert main([*args, *flags, "--levels", '[["group_pref"]]']) == 1
+        request.assert_not_called()
+        assert main([*args, "--mode", "lex"]) == 0
+        request.assert_called_once_with("/scenarios/7", {"name": None, "options": {"optimization": {"mode": "lex"}}})

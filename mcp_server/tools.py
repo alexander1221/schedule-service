@@ -213,6 +213,9 @@ def make_tools(api: ApiClient) -> list[ToolSpec]:
     ) -> str:
         """Создать или скопировать сценарий. options принимает time_limit_s, variants, preset_id,
         reference_variant_id, workers, seed, min_diff, name_prefix и visit_allowance (teacher_id: str, from_week: int).
+        optimization задаёт {"mode":"weighted"} или {"mode":"lex","lex_levels":[["teacher_pref"],["group_gaps"]]}.
+        Без lex_levels действуют уровни профиля. null для optimization возвращает режим профиля.
+        Допустимые критерии перечислены в preview_calculation.slot_criteria.
         weight_overrides заменяет ручные веса целиком (например {"teacher_gaps": 0}), {} сбрасывает.
         Для нескольких правил используйте teacher_allowances как в start_calculation.
         Только в сценарии можно исследовать окна без согласия через teacher_allowances с rule=teacher_gap_draft,
@@ -245,6 +248,7 @@ def make_tools(api: ApiClient) -> list[ToolSpec]:
         seed: int | None = None,
         min_diff: int | None = None,
         preset_id: int | None = None,
+        optimization: dict[str, Any] | None = None,
         weight_overrides: dict[str, Any] | None = None,
         name_prefix: str | None = None,
         teacher_allowances: list[dict[str, Any]] | None = None,
@@ -269,6 +273,7 @@ def make_tools(api: ApiClient) -> list[ToolSpec]:
                 seed=seed,
                 min_diff=min_diff,
                 preset_id=preset_id,
+                optimization=optimization,
                 weight_overrides=weight_overrides,
                 name_prefix=name_prefix,
             )

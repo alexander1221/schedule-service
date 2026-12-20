@@ -108,3 +108,45 @@ def test_invalid_resource_limits_rejected_before_save(dispatcher, synthetic, opt
     assert jpost(client, base + "/scenarios", {"name": "Неверный", "options": options}).status_code == 422
     assert jpost(client, base + "/runs", options).status_code == 422
     assert not sem.scenarios.exists() and not sem.runs.exists()
+
+
+@pytest.mark.django_db(transaction=True)
+def test_direct_priorities_match_and_require_permission(dispatcher, synthetic, local_transport, monkeypatch):
+    sem = synthetic[0]
+    viewer = User.objects.create_user("viewer-priorities@example.com", "pass", is_staff=True)
+    levels = [["group_pref"], ["teacher_pref"]]
+    optimization = {"mode": "lex", "lex_levels": levels}
+    flags = [
+        "--server",
+        local_transport,
+        "--json",
+        "start",
+        str(sem.pk),
+        "--mode",
+        "lex",
+        "--levels",
+        json.dumps(levels),
+    ]
+    session = Client()
+    session.force_login(viewer)
+    url = f"{API}/semesters/{sem.pk}/runs"
+    assert jpost(session, url, {"optimization": optimization}).status_code == 403
+    _, denied = ApiToken.issue(viewer, "Без прав")
+    monkeypatch.setenv("RASPISANIE_TOKEN", denied)
+    assert main(flags) == 1
+    tools = {t.name: t.fn for t in make_tools(ApiClient(local_transport, denied))}
+    with pytest.raises(ApiError):
+        tools["start_calculation"](sem.pk, optimization=optimization)
+    assert not sem.runs.exists()
+
+    _, token = ApiToken.issue(dispatcher, "Диспетчер")
+    monkeypatch.setenv("RASPISANIE_TOKEN", token)
+    assert main(flags) == 0
+    first = sem.runs.get()
+    tools = {t.name: t.fn for t in make_tools(ApiClient(local_transport, token))}
+    tools["stop_run"](first.pk)
+    tools["start_calculation"](sem.pk, optimization=optimization)
+    second = sem.runs.exclude(pk=first.pk).get()
+    assert first.input_snapshot["profile"] == second.input_snapshot["profile"]
+    assert second.input_snapshot["profile"]["lex_levels"] == levels
+    assert second.input_snapshot["profile"]["mode"] == "lex"

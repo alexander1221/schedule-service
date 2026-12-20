@@ -318,7 +318,10 @@ def test_calculation_protocol_and_cli(api_url):
 
 
 def test_preview_preserves_zero(api_url):
-    options = {"weight_overrides": {"teacher_gaps": 0}}
+    options = {
+        "weight_overrides": {"teacher_gaps": 0},
+        "optimization": {"mode": "lex", "lex_levels": [["group_pref"], ["teacher_gaps"]]},
+    }
 
     async def body(s):
         return await s.call_tool("preview_calculation", {"semester_id": 1, "options": options})

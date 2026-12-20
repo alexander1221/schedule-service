@@ -60,10 +60,12 @@ function mockApi(opts: { gapCheck?: boolean; me401?: boolean; draft?: boolean; r
     if (p === "/semesters/1/runs/preview") {
       const builtin = {name: "Базовый", mode: "weighted", weights: {teacher_gaps: 10}, pref_cost: {}, lex_levels: []};
       return json(200, {
-        effective: {...scenario.options, weight_overrides: body.weight_overrides, workers: 2, preset_id: 3}, requested_workers: 8,
-        base_weights: {teacher_gaps: 91}, supplied: ["workers"], builtin, profile: {...builtin, name: "Осенний", mode: "lex",
+        base_mode: "lex", base_levels: [["teacher_gaps"]], slot_criteria: ["teacher_gaps","group_pref"],
+        effective_levels: body.optimization?.lex_levels ?? [["teacher_gaps"]],
+        effective: {...scenario.options, optimization: body.optimization, weight_overrides: body.weight_overrides, workers: 2, preset_id: 3}, requested_workers: 8,
+        base_weights: {teacher_gaps: 91}, supplied: ["workers"], builtin, profile: {...builtin, name: "Осенний", mode: body.optimization?.mode ?? "lex",
           weights: {teacher_gaps: body.weight_overrides?.teacher_gaps ?? 91}, lex_levels: [["teacher_gaps"]]},
-        labels: {teacher_gaps: "Окна преподавателей"}, preset_weights: ["teacher_gaps"],
+        labels: {teacher_gaps: "Окна преподавателей",group_pref:"Предпочтения групп"}, preset_weights: ["teacher_gaps"],
         preset_levels: true, preset_costs: [],
       });
     }
@@ -685,5 +687,41 @@ test("нулевой вес сохраняется в копии, сброс в�
   fireEvent.click(screen.getByText("Сбросить все веса"));
   fireEvent.click(screen.getByText("Проверить настройки"));
   await waitFor(() => expect(calls.at(-1)?.body).toMatchObject({weight_overrides: {}}));
+  expect(calls.some(c => c.url.endsWith("/runs"))).toBe(false);
+});
+
+test("порядок уровней сохраняется в копии, сброс режима снимает ручные уровни", async () => {
+  const calls = mockApi();
+  render(<App />);
+  await lesson();
+  fireEvent.click(screen.getByText("Расширенные настройки расчёта"));
+  fireEvent.click(screen.getByText("Сценарии семестра"));
+  fireEvent.change(await screen.findByLabelText(/Открыть сценарий/), {target: {value: "8"}});
+  await screen.findByText(/Данные семестра изменились/);
+  fireEvent.click(screen.getByText("Режим и приоритеты"));
+  const mode = () => screen.getByLabelText(/Режим оптимизации/);
+  fireEvent.change(mode(), {target: {value: "lex"}});
+  fireEvent.click(screen.getByText("Загрузить критерии приоритета"));
+  fireEvent.change(await screen.findByLabelText("Добавить уровень"), {target: {value: "teacher_gaps"}});
+  fireEvent.change(screen.getByLabelText("Добавить уровень"), {target: {value: "group_pref"}});
+  expect(screen.queryByLabelText("Добавить уровень")).toBeNull();
+  fireEvent.click(screen.getByLabelText("Поднять уровень 2"));
+  fireEvent.click(screen.getByText("Проверить настройки"));
+  expect(await screen.findByText(/Порядок уровней · вручную/)).toBeTruthy();
+  fireEvent.click(screen.getByText("Сохранить копию"));
+  await screen.findByText(/Копия сценария №8/);
+  expect(calls.find(c => c.method === "POST" && c.url.endsWith("/scenarios"))?.body)
+    .toMatchObject({parent_id: 8, options: {optimization: {mode: "lex", lex_levels: [["group_pref"], ["teacher_gaps"]]}}});
+  fireEvent.click(screen.getByText("Режим и приоритеты"));
+  fireEvent.click(screen.getByLabelText("Убрать Окна преподавателей"));
+  fireEvent.change(screen.getByLabelText("Добавить в уровень 1"), {target: {value: "teacher_gaps"}});
+  fireEvent.click(screen.getByText("Вернуть уровни профиля"));
+  fireEvent.change(mode(), {target: {value: "weighted"}});
+  fireEvent.click(screen.getByText("Проверить настройки"));
+  await screen.findByText(/режим задан вручную/);
+  expect(calls.at(-1)?.body).toMatchObject({optimization: {mode: "weighted"}});
+  fireEvent.change(mode(), {target: {value: "profile"}});
+  fireEvent.click(screen.getByText("Сохранить изменения"));
+  await waitFor(() => expect(calls.find(c => c.method === "PATCH")?.body).toMatchObject({options: {optimization: null}}));
   expect(calls.some(c => c.url.endsWith("/runs"))).toBe(false);
 });

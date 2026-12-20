@@ -8,7 +8,7 @@ from typing import Any
 import ortools
 
 from scheduler import __version__
-from scheduler.criteria import Crit
+from scheduler.criteria import Crit, Mode
 from scheduler.domain import VisitAllowance
 from scheduler.serialization import problem_to_dict, schedule_to_dict, to_jsonable
 from scheduler.teacher_limits import TeacherAllowance
@@ -67,12 +67,23 @@ def prepare(
             raise ValueError("Эталонный вариант не найден в семестре")
     base = profile_from_preset(preset)
     overrides = {Crit(k): v for k, v in options.get("weight_overrides", {}).items()}
-    profile = replace(base, weights={**base.weights, **overrides})
+    optimization = options.get("optimization") or {}
+    mode = Mode(optimization.get("mode", base.mode))
+    levels = optimization.get("lex_levels")
+    profile = replace(
+        base,
+        mode=mode,
+        lex_levels=[[Crit(c) for c in level] for level in levels] if levels is not None else base.lex_levels,
+        weights={**base.weights, **overrides},
+    )
     snapshot = {
         "source": source,
         "digest": digest(source),
         "version": solver_version(),
         "profile": to_jsonable(profile),
+        "base_mode": base.mode.value,
+        "base_levels": to_jsonable(base.slot_levels()),
+        "effective_levels": to_jsonable(profile.slot_levels()),
         "base_weights": to_jsonable(base.weights),
         "reference": schedule_to_dict(load_variant(ref)[1]) if ref else None,
         "options": options,

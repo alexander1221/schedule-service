@@ -4,9 +4,11 @@ import datetime as dt
 from typing import Annotated, Any, Literal
 
 from ninja import Field, Schema
+from pydantic import field_validator
 
 from scheduler.constraints import FIRST_LATER_WEEK, VISIT_FLOOR, VISIT_MINIMUM
-from scheduler.criteria import Crit
+from scheduler.criteria import ROOM_STAGE_CRITS
+from scheduler.criteria import Crit as Criterion
 from scheduler.departures import Departure
 from scheduler.gaps import ReviewedGap
 from scheduler.teacher_limits import MAX_GAP_MINUTES, MAX_GAPS_PER_DAY, MAX_GAPS_PER_WEEK
@@ -148,8 +150,35 @@ class GapDraftIn(Schema, extra="forbid"):
     deviation: Literal[1] = 1
 
 
+class WeightedIn(Schema, extra="forbid"):
+    mode: Literal["weighted"]
+
+
+class LexIn(Schema, extra="forbid"):
+    mode: Literal["lex"]
+    lex_levels: list[list[Criterion]] | None = None
+
+    @field_validator("lex_levels")
+    @classmethod
+    def validate_levels(cls, levels: list[list[Criterion]] | None) -> list[list[Criterion]] | None:
+        if levels is None:
+            return None
+        if not levels or not all(levels):
+            raise ValueError("Укажите хотя бы один уровень и критерий в каждом уровне")
+        seen: set[Criterion] = set()
+        for level in levels:
+            for criterion in level:
+                if criterion in ROOM_STAGE_CRITS:
+                    raise ValueError(f"{criterion} применяется только при назначении аудиторий")
+                if criterion in seen:
+                    raise ValueError(f"Критерий {criterion} указан повторно")
+                seen.add(criterion)
+        return levels
+
+
 class RunIn(Schema, extra="forbid"):
-    weight_overrides: dict[Crit, Annotated[int, Field(strict=True, ge=0, le=10000)]] = Field(
+    optimization: Annotated[WeightedIn | LexIn, Field(discriminator="mode")] | None = None
+    weight_overrides: dict[Criterion, Annotated[int, Field(strict=True, ge=0, le=10000)]] = Field(
         default_factory=dict,
         description="Ручные веса поверх профиля. Карта заменяется целиком, {} снимает все настройки.",
     )
@@ -179,6 +208,10 @@ class RunPreview(Schema):
     supplied: list[str]
     profile: ProfilePreview
     builtin: ProfilePreview
+    base_mode: Literal["weighted", "lex"]
+    base_levels: list[list[str]]
+    effective_levels: list[list[str]]
+    slot_criteria: list[str]
     base_weights: dict[str, int]
     preset_weights: list[str]
     preset_costs: list[str]
