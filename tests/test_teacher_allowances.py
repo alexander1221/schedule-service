@@ -74,19 +74,52 @@ def test_other_bounds(rule):
 
 
 @pytest.mark.parametrize("end", [1, 2, 3])
-def test_pinned_day_limit_after_allowance_expires(end):
+@pytest.mark.parametrize("rule", [tl.MAX_DAY, tl.CONSEC, tl.MAX_DAYS])
+def test_pinned_limit_after_allowance_expires(end, rule):
     p = tiny(days=[1, 2])
-    p.teachers[0].max_per_day = 1
-    p.teachers[0].max_per_day_hard = True
+    t = p.teachers[0]
+    if rule == tl.MAX_DAY:
+        t.max_per_day, t.max_per_day_hard = 1, True
+    elif rule == tl.CONSEC:
+        t.consecutive_mode, t.max_consecutive = "hard", 1
+    else:
+        t.max_visit_days, t.max_visit_days_hard = 1, True
     add_item(p, "a")
     add_item(p, "b", teaching_weeks=3)
-    p.pins = [Pin("a", Week.BOTH, "1-1"), Pin("b", Week.BOTH, "1-2")]
-    p.teacher_allowances = [tl.TeacherAllowance(tl.MAX_DAY, "t1", to_week=end)]
+    p.pins = [Pin("a", Week.BOTH, "1-1"), Pin("b", Week.BOTH, "2-1" if rule == tl.MAX_DAYS else "1-2")]
+    p.teacher_allowances = [tl.TeacherAllowance(rule, "t1", to_week=end)]
     errors = [f for f in precheck(p) if f.level == "error"]
     if end == 3:
         assert not errors
     else:
-        assert any(f.code == tl.MAX_DAY and f"неделя {end + 1}" in f.message for f in errors)
+        assert any(f.code == rule and f"неделя {end + 1}" in f.message for f in errors)
+
+
+@pytest.mark.parametrize(
+    "options, conflict",
+    [({"online": True}, False), ({"allow_online": True}, False), ({"online": True, "teacher_in_room": True}, True)],
+)
+def test_pinned_visit_counts_only_required_presence(options, conflict):
+    p = tiny(days=[1, 2])
+    p.teachers[0].max_visit_days, p.teachers[0].max_visit_days_hard = 1, True
+    add_item(p, "a")
+    add_item(p, "b", **options)
+    p.pins = [Pin("a", Week.BOTH, "1-1"), Pin("b", Week.BOTH, "2-1")]
+    assert any(f.code == tl.MAX_DAYS for f in precheck(p)) == conflict
+
+
+def test_pinned_streak_respects_break_and_semester_parity():
+    p = tiny(days=[1, 2])
+    p.semester.first_week = Week.EVEN
+    p.teachers[0].consecutive_mode, p.teachers[0].max_consecutive = "hard", 1
+    add_item(p, "a")
+    add_item(p, "b")
+    p.teacher_allowances = [tl.TeacherAllowance(tl.CONSEC, "t1", parity="even")]
+    p.pins = [Pin("a", Week.BOTH, "1-1"), Pin("b", Week.BOTH, "1-3")]
+    assert not [f for f in precheck(p) if f.level == "error"]
+    p.pins[1] = Pin("b", Week.BOTH, "1-2")
+    errors = [f for f in precheck(p) if f.code == tl.CONSEC]
+    assert len(errors) == 1 and "неделя 2" in errors[0].message
 
 
 def test_department_strictest_and_personal_prohibition():

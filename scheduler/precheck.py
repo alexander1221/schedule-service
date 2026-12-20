@@ -53,6 +53,57 @@ def _day_capacity(p: Problem, teacher: str, day: int, fmt: Format, week: Week, c
     return count
 
 
+def _pinned_limits(p: Problem, limits: tl.TeacherLimits) -> list[Finding]:
+    """Первая неизбежная ошибка для каждого правила и дня."""
+    key = limits.key
+    pins = [pin for pin in p.pins if pin.item_id in p.item_by_id and key in p.item_by_id[pin.item_id].teacher_ids]
+    if not pins:
+        return []
+    findings: list[Finding] = []
+    for rule in (tl.MAX_DAY, tl.CONSEC, tl.MAX_DAYS):
+        weekly = rule == tl.MAX_DAYS
+        if rule != tl.MAX_DAY and tl.baseline(p, key, rule, None) is None:
+            continue
+        reported: set[int | None] = set()
+        for number, active in limits.periods(rule):
+            occupied: dict[int, set[str]] = defaultdict(set)
+            for pin in pins:
+                if pin.item_id not in active or pin.week not in (Week.BOTH, p.week_parity(number)):
+                    continue
+                # Для приезда periods уже исключает онлайн без брони.
+                # Возможность перейти в онлайн также не гарантирует приезд.
+                if weekly and p.item_by_id[pin.item_id].allow_online:
+                    continue
+                slot = p.grid.slot_by_id.get(pin.slot_id)
+                if slot is not None:
+                    occupied[slot.day].add(slot.id)
+            days: list[int | None] = [None] if weekly else list(occupied)
+            for day in days:
+                base = tl.baseline(p, key, rule, day)
+                if base is None or day in reported:
+                    continue
+                maximum = limits.bound(rule, base, number, day)
+                where = f"{p.teacher_by_id[key].name}, неделя {number}"
+                if day is None:
+                    actual = len(occupied)
+                    label = "дней приезда"
+                else:
+                    where += f", {DAY_NAMES[day]}"
+                    actual = len(occupied[day])
+                    label = "пар"
+                    if rule == tl.CONSEC:
+                        label = "пар подряд"
+                        actual = streak = 0
+                        for period in p.grid.day_slots(day):
+                            streak = streak + 1 if period.id in occupied[day] else 0
+                            actual = max(actual, streak)
+                if actual > maximum:
+                    message = f"{where}: {label} по закреплениям — {actual}, максимум — {maximum}"
+                    findings.append(Finding("error", rule, message))
+                    reported.add(day)
+    return findings
+
+
 def precheck(p: Problem) -> list[Finding]:
     out: list[Finding] = []
 
@@ -239,31 +290,7 @@ def precheck(p: Problem) -> list[Finding]:
         bound = consecutive if required_run else None
         scoped = tl.TeacherLimits(p, t.id)
 
-        # Закрепления задают нижнюю границу нагрузки даже при свободных соседних днях.
-        pinned = [
-            pin for pin in p.pins if pin.item_id in p.item_by_id and t.id in p.item_by_id[pin.item_id].teacher_ids
-        ]
-        if pinned:
-            reported: set[int] = set()
-            for number, active in scoped.periods(tl.MAX_DAY):
-                occupied: dict[int, set[str]] = defaultdict(set)
-                for pin in pinned:
-                    if pin.item_id not in active or pin.week not in (Week.BOTH, p.week_parity(number)):
-                        continue
-                    pinned_slot = p.grid.slot_by_id.get(pin.slot_id)
-                    if pinned_slot is not None:
-                        occupied[pinned_slot.day].add(pinned_slot.id)
-                for day, ids in occupied.items():
-                    limit, hard = p.teacher_limit(t.id, day)
-                    if hard and limit is not None and day not in reported:
-                        maximum = scoped.bound(tl.MAX_DAY, limit, number, day)
-                        if len(ids) > maximum:
-                            err(
-                                tl.MAX_DAY,
-                                f"{t.name}, неделя {number}, {DAY_NAMES[day]}: "
-                                f"закреплено {len(ids)} пар при максимуме {maximum}",
-                            )
-                            reported.add(day)
+        out.extend(_pinned_limits(p, scoped))
 
         free: dict[Week, dict[int, int]] = {}
         onsite: dict[Week, dict[int, int]] = {}
