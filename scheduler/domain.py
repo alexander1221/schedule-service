@@ -42,6 +42,7 @@ class Week(StrEnum):
 
 #: Недели цикла в фиксированном порядке; индекс используется в решателе.
 CYCLE_WEEKS: tuple[Week, Week] = (Week.ODD, Week.EVEN)
+PAVILION_DAY = 3  # среда
 
 
 def weeks_of(week: Week) -> tuple[Week, ...]:
@@ -366,6 +367,7 @@ class WorkloadItem:
     required_room_id: str | None = None
     pc_policy: str = "any"
     department: str = ""
+    pavilion: bool = False
 
     def accepts_type(self, type_id: str) -> bool:
         return room_type_allowed(self.room_type_id, type_id, self.pc_policy)
@@ -707,6 +709,7 @@ class Problem:
             tuple(sorted(item.required_equipment)),
             item.required_room_id,
             item.pc_policy,
+            item.pavilion,
             self.item_department(item),
         )
 
@@ -880,6 +883,8 @@ class Problem:
         ]
         out = []
         for s in self.slots:
+            if item.pavilion and s.day != PAVILION_DAY:
+                continue
             if not any(self.teachers_allow(item, s.id, k) for k in CYCLE_WEEKS):
                 continue
             if any(self.group_pref(g, s.id) <= PREF_FORBIDDEN for g in groups):

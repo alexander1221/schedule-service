@@ -40,6 +40,7 @@ from ..criteria import Crit, WeightProfile
 from ..domain import (
     CYCLE_WEEKS,
     DAY_NAMES,
+    PAVILION_DAY,
     Assignment,
     Format,
     Merge,
@@ -871,6 +872,8 @@ class _Builder:
             for k in CYCLE_WEEKS:
                 for d in p.grid.days:
                     ds = p.grid.day_slots(d)
+                    if d == PAVILION_DAY and any(u.items[0].pavilion for u in touching):
+                        self._pavilion_day(g.id, touching, k)
                     y: list[Expr] = []
                     y_in: list[Expr] = []
                     y_on: list[Expr] = []
@@ -994,6 +997,23 @@ class _Builder:
                     self._add(m.add(sum(win) <= mc), lit)
                 else:
                     self.crit[Crit.COURSE_MAX_CONSEC].append(self._pos(f"ccons[{key},{i}]", sum(win) - mc, 1))
+
+    def _pavilion_day(self, group: str, units: list[Unit], week: Week) -> None:
+        number = 1 if week == self.p.week_parity(1) else 2
+        pavilion: list[Expr] = []
+        others: list[Expr] = []
+        for unit in units:
+            if not any(self.p.active_in_week(it, number) and group in self.p.item_groups(it) for it in unit.items):
+                continue
+            target = pavilion if unit.items[0].pavilion else others
+            for slot in self.p.grid.day_slots(PAVILION_DAY):
+                if (term := self._occ(unit, slot.id, week)) is not None:
+                    target.append(term)
+        if pavilion:
+            occupied = self.m.new_bool_var(f"pavilion[{group},{week.value}]")
+            self.m.add(sum(pavilion) == occupied)
+            if others:
+                self.m.add(sum(others) == 0).only_enforce_if(occupied)
 
     def _discipline_spread(
         self,

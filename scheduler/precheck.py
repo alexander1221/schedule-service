@@ -26,6 +26,7 @@ from .domain import (
     WorkloadItem,
 )
 from .matching import max_matching
+from .pavilion import conflicts as pavilion_conflicts
 
 
 @dataclass
@@ -161,10 +162,16 @@ def precheck(p: Problem) -> list[Finding]:
     items = p.items
     slots = p.slots
     allowed = {it.id: p.allowed_slots(it) for it in items}
+    for code, message, sid, week, _ in pavilion_conflicts(p, p.pins):
+        err(code, f"{message} (закрепление {sid}, {week.value})")
 
     # ---------------------------------------------------- элементы
     for it in items:
         name = _iname(p, it)
+        if it.pavilion and (it.format is Format.ONLINE or it.allow_online):
+            err("pavilion_format", f"{name}: для павильона нужен очный формат без перехода в онлайн")
+        if it.pavilion and not allowed[it.id]:
+            err("pavilion_weekday", f"{name}: для павильона нет доступной пары в среду")
         need_slots = it.weekly_count + it.blink_count
         if len(allowed[it.id]) < need_slots:
             err(
@@ -212,6 +219,8 @@ def precheck(p: Problem) -> list[Finding]:
             err("block_empty", f"Блок «{b.name}» пуст")
             continue
         patterns = {(it.week_pattern, it.double) for it in b_items}
+        if len({it.pavilion for it in b_items}) > 1:
+            err("pavilion_block", f"Блок «{b.name}»: отметка павильона должна совпадать у всех участников")
         if len(patterns) > 1:
             err(
                 "block_pattern",
@@ -253,6 +262,7 @@ def precheck(p: Problem) -> list[Finding]:
                 it.week_pattern,
                 it.double,
                 it.teacher_in_room,
+                it.pavilion,
             )
             for it in ms
         }
@@ -260,7 +270,7 @@ def precheck(p: Problem) -> list[Finding]:
             err(
                 "merge_mismatch",
                 f"Объединение {m.id}: у элементов должны совпадать дисциплина, преподаватель, "
-                f"число пар, формат, тип аудитории и схема недель",
+                f"число пар, формат, тип аудитории, павильон и схема недель",
             )
             continue
         if ms[0].needs_room and not p.eligible_rooms(ms):

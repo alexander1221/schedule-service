@@ -30,6 +30,7 @@ from .domain import (
     weeks_of,
 )
 from .gaps import schedule_gaps
+from .pavilion import conflicts as pavilion_conflicts
 
 WEEK_RU = {Week.ODD: "нечёт.", Week.EVEN: "чёт.", Week.BOTH: "еженед."}
 
@@ -132,12 +133,17 @@ def validate(
         groups = ", ".join(sorted(p.group_by_id[g].name for g in p.item_groups(it))) or "блок"
         return f"{p.discipline_by_id[it.discipline_id].name} ({groups})"
 
+    for code, message, sid, week, ids in pavilion_conflicts(p, good):
+        hard(Violation(code, message, sid, week.value, ids))
+
     # ------------------------------------------------ количество вхождений
     occ: dict[str, list[Assignment]] = defaultdict(list)
     for a in good:
         occ[a.item_id].append(a)
     for it in p.items:
         got = occ.get(it.id, [])
+        if it.pavilion and (it.format is Format.ONLINE or it.allow_online):
+            hard(Violation("pavilion_format", f"{name(it.id)}: павильон требует очного формата"))
         n = sum(len(weeks_of(a.week)) for a in got)
         if n != it.pairs_per_cycle:
             hard(Violation("count", f"{name(it.id)}: размещено {n} пар за цикл вместо {it.pairs_per_cycle}"))
@@ -203,6 +209,8 @@ def validate(
         for e in evs:
             at.update(slot=sid, week=k.value, items=tuple(e.item_ids))
             items = [p.item_by_id[i] for i in e.item_ids]
+            if len({it.pavilion for it in items}) > 1:
+                hard(Violation("pavilion_merge", "Нельзя объединять павильон с обычным занятием"))
             fmts = {(actual_format(it.id, k, sid), it.teacher_in_room) for it in items}
             if len(fmts) > 1:
                 hard(
