@@ -217,7 +217,11 @@ def validate(
                 if not room.active:
                     hard(Violation("room_inactive", f"Аудитория {room.name} неактивна"))
                 for it in items:
-                    if it.room_type_id and it.room_type_id != room.type_id:
+                    if it.required_room_id and it.required_room_id != room.id:
+                        hard(Violation("required_room", f"{name(it.id)}: обязательна аудитория №{it.required_room_id}"))
+                    if it.pc_policy == "forbid" and room.has_pc:
+                        hard(Violation("pc_forbidden", f"{name(it.id)}: запрещена аудитория с ПК {room.name}"))
+                    if not it.accepts_type(room.type_id):
                         hard(Violation("room_type", f"{name(it.id)}: аудитория {room.name} неподходящего типа"))
                 missing = p.required_equipment(items) - set(room.equipment)
                 if missing:
@@ -255,6 +259,13 @@ def validate(
                     for t in p.item_by_id[i].teacher_ids
                     for r in p.teacher_by_id[t].preferred_rooms
                 }
+                if room.has_pc and any(it.pc_policy == "prefer_without" for it in items):
+                    rep.breakdown[Crit.PC_ROOM] += 1
+                    rep.issues.append(
+                        Issue(
+                            Crit.PC_ROOM, 1, f"{name(e.item_ids[0])}: предпочтительна аудитория без ПК ({WEEK_RU[k]})"
+                        )
+                    )
                 if pref and room.id not in pref:
                     rep.breakdown[Crit.ROOM_PREF] += 1
                     rep.issues.append(

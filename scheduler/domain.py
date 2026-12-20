@@ -21,6 +21,7 @@ Django-модели (этап 4) будут собирать из БД ровн�
 from __future__ import annotations
 
 import datetime as dt
+from collections.abc import Iterable
 from dataclasses import dataclass, field
 from enum import StrEnum
 from functools import cached_property
@@ -292,6 +293,18 @@ class RoomType:
     name: str
 
 
+def room_has_pc(type_id: str, equipment: Iterable[str]) -> bool:
+    return type_id == "computer" or not {"pc", "pc_rtx"}.isdisjoint(equipment)
+
+
+def room_type_allowed(required: str | None, actual: str, policy: str) -> bool:
+    return (
+        not required
+        or required == actual
+        or (policy == "prefer_without" and required == "lecture" and actual == "computer")
+    )
+
+
 @dataclass
 class Room:
     id: str
@@ -307,6 +320,10 @@ class Room:
     #: Площадка закрывается в это время (минуты от полуночи); None — без ограничения. Пары,
     #: которые заканчиваются позже, в аудитории не ставятся, кроме занятий «можно закончить раньше».
     closes_min: int | None = None
+
+    @property
+    def has_pc(self) -> bool:
+        return room_has_pc(self.type_id, self.equipment)
 
 
 # ---------------------------------------------------------------- нагрузка
@@ -346,6 +363,12 @@ class WorkloadItem:
     may_end_early: bool = False
     teaching_weeks: int | None = None
     allow_online: bool = False
+    required_room_id: str | None = None
+    pc_policy: str = "any"
+    department: str = ""
+
+    def accepts_type(self, type_id: str) -> bool:
+        return room_type_allowed(self.room_type_id, type_id, self.pc_policy)
 
     @property
     def is_alt_week(self) -> bool:
@@ -614,6 +637,10 @@ class Problem:
                     req |= set(self.teacher_by_id[t].required_equipment)
         return req
 
+    def item_department(self, item: WorkloadItem) -> str:
+        discipline = self.discipline_by_id.get(item.discipline_id)
+        return item.department or (discipline.department if discipline else "")
+
     def eligible_rooms(self, items: list[WorkloadItem]) -> list[Room]:
         """Аудитории, в которые можно поставить занятие (без учёта занятости слота).
 
@@ -622,13 +649,18 @@ class Problem:
         """
         if not any(it.needs_room for it in items):
             return []
-        types = {it.room_type_id for it in items if it.room_type_id}
+        required = {it.required_room_id for it in items if it.required_room_id}
+        forbid_pc = any(it.pc_policy == "forbid" for it in items)
         need = self.room_need(items)
         req = self.required_equipment(items)
         return [
             r
             for r in self.active_rooms
-            if (not types or r.type_id in types) and self.fits(r, need) and req <= set(r.equipment)
+            if all(it.accepts_type(r.type_id) for it in items)
+            and (not required or required == {r.id})
+            and (not forbid_pc or not r.has_pc)
+            and self.fits(r, need)
+            and req <= set(r.equipment)
         ]
 
     def room_free(self, room: Room, sid: str, late_ok: bool = False) -> bool:
@@ -673,6 +705,9 @@ class Problem:
             item.kind,
             item.room_type_id,
             tuple(sorted(item.required_equipment)),
+            item.required_room_id,
+            item.pc_policy,
+            self.item_department(item),
         )
 
     def stream_candidates(self) -> list[list[WorkloadItem]]:

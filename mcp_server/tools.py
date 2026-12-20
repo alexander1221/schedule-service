@@ -189,6 +189,24 @@ def make_tools(api: ApiClient) -> list[ToolSpec]:
             out += [f"  ! {x}" for x in r["warnings"][:10]]
         return "\n".join(out)
 
+    def room_rules(semester_id: int) -> str:
+        """Показать занятия, их правила аудитории и список кабинетов с признаком ПК."""
+        return json.dumps(api.get(f"/semesters/{semester_id}/room-rules"), ensure_ascii=False)
+
+    def set_room_rule(
+        semester_id: int,
+        item_id: int,
+        required_room_id: int | None,
+        pc_policy: Literal["any", "forbid", "prefer_without"],
+        department: str,
+    ) -> str:
+        """Заменить правила занятия. null снимает обязательный кабинет, пустая кафедра наследуется от дисциплины."""
+        data = api.patch(
+            f"/semesters/{semester_id}/room-rules/{item_id}",
+            {"required_room_id": required_room_id, "pc_policy": pc_policy, "department": department},
+        )
+        return json.dumps(data, ensure_ascii=False)
+
     def teacher_rules(semester_id: int, teacher_id: int) -> str:
         """Прочитать исходные правила и допустимые пределы преподавателя перед созданием сценария.
         Отсутствующие правила не ослабляются. Пределы черновика не дают согласия."""
@@ -426,6 +444,8 @@ def make_tools(api: ApiClient) -> list[ToolSpec]:
         ToolSpec(pin_lesson, "Закрепить занятие", read_only=False),
         ToolSpec(unpin_lesson, "Снять закрепление", read_only=False, destructive=True),
         ToolSpec(check_semester, "Проверить данные семестра"),
+        ToolSpec(room_rules, "Аудитории и правила занятий"),
+        ToolSpec(set_room_rule, "Заменить правила аудитории занятия", read_only=False),
         ToolSpec(teacher_rules, "Правила преподавателя и пределы отступлений"),
         ToolSpec(scenarios, "Сценарии семестра"),
         ToolSpec(scenario_history, "История сценария"),

@@ -190,6 +190,13 @@ def precheck(p: Problem) -> list[Finding]:
             warn("in_room_in_person", f"{name}: «бронь аудитории преподавателю» имеет смысл только для онлайн-занятий")
         if it.allow_online and it.format is not Format.IN_PERSON:
             err("fallback_format", f"{name}: разрешение на онлайн применимо только к очным занятиям")
+        if it.required_room_id and (it.allow_online or not it.needs_room):
+            err(
+                "required_room",
+                f"{name}: обязательная аудитория несовместима с переходом в онлайн или отсутствием брони",
+            )
+        if it.pc_policy not in ("any", "prefer_without", "forbid") or (it.pc_policy != "any" and not it.needs_room):
+            err("pc_policy", f"{name}: некорректное правило ПК")
         if it.needs_room and not it.allow_online and not p.eligible_rooms([it]):
             code, msg = _why_no_room(p, it)
             err(code, f"{name}: {msg}")
@@ -230,6 +237,7 @@ def precheck(p: Problem) -> list[Finding]:
             err("block_merge", f"Блок «{b.name}»: элементы блока не могут входить в допустимое объединение")
 
     # ---------------------------------------------------- объединения
+    joinable: set[str] = set()
     for m in p.merges:
         ms = [p.item_by_id[i] for i in m.item_ids if i in p.item_by_id]
         if len(ms) < 2:
@@ -261,6 +269,8 @@ def precheck(p: Problem) -> list[Finding]:
                 f"Объединение {m.id}: объединённому занятию на {p.room_need(ms)} мест нет подходящей аудитории "
                 f"({'вместимость, ' if p.policy.check_capacity else ''}тип, оборудование) — объединение невозможно",
             )
+        elif ms[0].needs_room:
+            joinable.add(m.id)
     seen_m: dict[str, str] = {}
     for m in p.merges:
         for i in m.item_ids:
@@ -439,13 +449,21 @@ def precheck(p: Problem) -> list[Finding]:
     # для каждого «набора подходящих аудиторий» S: занятий, которым годятся только аудитории из S,
     # за цикл не больше, чем |S| аудиторий × слоты × 2 недели (минус занятые не нами слоты)
     sets: dict[frozenset[str], int] = defaultdict(int)
+    shared: dict[str, list[tuple[frozenset[str], int]]] = defaultdict(list)
     for it in items:
         if it.needs_room and not it.allow_online:
             rs = frozenset(r.id for r in p.eligible_rooms([it]))
             if rs:
-                sets[rs] += it.pairs_per_cycle
+                merge = p.merge_of_item.get(it.id)
+                if merge and merge.id in joinable:
+                    shared[merge.id].append((rs, it.pairs_per_cycle))
+                    sets.setdefault(rs, 0)
+                else:
+                    sets[rs] += it.pairs_per_cycle
     for S in sets:
         demand = sum(d for rs, d in sets.items() if rs <= S)
+        # Для каждого S берём нижнюю оценку по потоку: один кабинет на совместную пару.
+        demand += sum(max((d for rs, d in group if rs <= S), default=0) for group in shared.values())
         supply = sum(2 * sum(1 for sl in slots if p.room_free(p.room_by_id[r], sl.id, late_ok=True)) for r in S)
         if demand > supply:
             names = ", ".join(sorted(p.room_by_id[r].name for r in S)[:6]) + ("…" if len(S) > 6 else "")
@@ -489,6 +507,13 @@ def precheck(p: Problem) -> list[Finding]:
         seen_pin.add(key)
         if pin.room_id and pin.room_id not in p.room_by_id:
             err("pin_room", f"Закрепление {name}: неизвестная аудитория {pin.room_id}")
+        if (
+            pin.room_id
+            and pin.room_id in p.room_by_id
+            and (it.required_room_id or it.pc_policy == "forbid")
+            and not any(r.id == pin.room_id for r in p.eligible_rooms([it]))
+        ):
+            err("pin_room", f"Закрепление {name}: аудитория не отвечает требованиям занятия")
         if pin.item_id in p.block_of_item:
             warn("pin_block", f"Закрепление {name} действует на весь синхронный блок")
     by_item: dict[str, dict[Week, int]] = defaultdict(lambda: defaultdict(int))
@@ -655,8 +680,16 @@ def _candidates(p: Problem, out: list[Finding]) -> None:
 def _why_no_room(p: Problem, it: WorkloadItem) -> tuple[str, str]:
     """Человекочитаемая причина, почему занятию не подходит ни одна аудитория."""
     rooms = p.active_rooms
+    if it.required_room_id:
+        rooms = [r for r in rooms if r.id == it.required_room_id]
+        if not rooms:
+            return "required_room", f"обязательная аудитория №{it.required_room_id} отсутствует или неактивна"
+    if it.pc_policy == "forbid":
+        rooms = [r for r in rooms if not r.has_pc]
+        if not rooms:
+            return "pc_forbidden", "нет допустимых аудиторий без ПК"
     if it.room_type_id:
-        rooms = [r for r in rooms if r.type_id == it.room_type_id]
+        rooms = [r for r in rooms if it.accepts_type(r.type_id)]
         tname = next((t.name for t in p.room_types if t.id == it.room_type_id), it.room_type_id)
         if not rooms:
             return "no_rooms", f"нет ни одной активной аудитории типа «{tname}»"

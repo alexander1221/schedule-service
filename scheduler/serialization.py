@@ -15,13 +15,21 @@ from enum import Enum
 from pathlib import Path
 from typing import Any, TypeVar
 
-from .domain import GapLimits, Problem, Schedule
+from .domain import GapLimits, Problem, Schedule, WorkloadItem
 
 SCHEMA_VERSION = 1
 T = TypeVar("T")
 
 
 def to_jsonable(obj: Any) -> Any:
+    if isinstance(obj, WorkloadItem):
+        # Не меняем снимки и хеши нагрузки без новых правил.
+        defaults = {"department": "", "pc_policy": "any", "required_room_id": None}
+        return {
+            f.name: to_jsonable(getattr(obj, f.name))
+            for f in dataclasses.fields(obj)
+            if f.name not in defaults or getattr(obj, f.name) != defaults[f.name]
+        }
     if isinstance(obj, GapLimits):
         # Сохраняем хеш старых снимков с обязательными лимитами.
         return {key: value for key, value in dataclasses.asdict(obj).items() if value is not None}

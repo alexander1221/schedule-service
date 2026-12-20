@@ -56,6 +56,13 @@ def rebuild_variant(
             raise RebuildError(f"Нет слота {mv.target} в сетке семестра")
         if mv.room_id is not None and mv.room_id not in rooms:
             raise RebuildError(f"Нет аудитории {mv.room_id}")
+        item = problem.item_by_id[key[0]]
+        if (
+            mv.room_id is not None
+            and (item.required_room_id or item.pc_policy == "forbid")
+            and not any(r.id == str(mv.room_id) for r in problem.eligible_rooms([item]))
+        ):
+            raise RebuildError(f"Аудитория №{mv.room_id} нарушает правила занятия №{mv.item_id}")
         block = problem.block_of_item.get(key[0])
         if block:
             for iid in block.item_ids:

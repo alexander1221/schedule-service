@@ -95,6 +95,7 @@ function mockApi(opts: { gapCheck?: boolean; me401?: boolean; draft?: boolean; r
               "timetable.add_pin",
               "timetable.change_pin",
               "timetable.delete_pin",
+              "timetable.view_room", "timetable.view_workloaditem", "timetable.change_workloaditem",
               "timetable.add_solverun",
               ...(opts.canStop ? ["timetable.change_solverun"] : []),
               "timetable.change_schedulevariant",
@@ -105,6 +106,9 @@ function mockApi(opts: { gapCheck?: boolean; me401?: boolean; draft?: boolean; r
       return json(200, [
         { id: 1, name: "Осень 2026", start_date: "2026-09-01", end_date: null, status: "active", days: [1, 2, 3, 4, 5], pairs: [1, 2], active_run_id: null, approved_variant_id: 7 },
       ]);
+    const roomItem = {id: 42, discipline: "Монтаж", groups: ["К1"], department: "", inherited_department: "ПиУП", required_room_id: null, pc_policy: "any"};
+    if (p === "/semesters/1/room-rules") return json(200, {items:[roomItem], rooms:[{id:7, name:"301", active:true, has_pc:false}]});
+    if (p === "/semesters/1/room-rules/42" && method === "PATCH") return json(200, {...roomItem,...body});
     if (p === "/semesters/1/teachers") return json(200, [{ id: 15, name: "Иванова" }]);
     if (p === "/semesters/1/teachers/15/rules")
       return opts.denyRules ? json(403, {detail: "Нет доступа к правилам"}) : json(200, rulesContract);
@@ -773,4 +777,22 @@ test("массовое отступление с исключением, сме�
   expect(controls.queryByLabelText("Все преподаватели семестра")).toBeNull();
   expect(controls.getByLabelText("Преподаватель")).toBeTruthy();
   expect(calls.every(c => c.method !== "POST" || c.url.endsWith("/preview"))).toBe(true);
+});
+
+test("правила аудитории сохраняются для выбранного занятия и сбрасываются явно", async () => {
+  const calls = mockApi();
+  render(<App />);
+  await lesson();
+  fireEvent.click(screen.getByText("Аудитории и оборудование занятий"));
+  fireEvent.click(screen.getByText("Загрузить занятия"));
+  fireEvent.change(await screen.findByLabelText("Занятие семестра"), {target:{value:"42"}});
+  for (const [room, policy, department] of [["7", "forbid", "Кино"], ["", "any", ""]]) {
+    fireEvent.change(screen.getByLabelText("Обязательная аудитория"), {target:{value:room}});
+    fireEvent.change(screen.getByLabelText("Аудитории с ПК"), {target:{value:policy}});
+    fireEvent.change(screen.getByLabelText("Кафедра занятия"), {target:{value:department}});
+    fireEvent.click(screen.getByText("Сохранить правила аудитории"));
+    await screen.findByText("Правила занятия сохранены.");
+    expect(calls.at(-1)).toMatchObject({method:"PATCH",url:"/api/v1/semesters/1/room-rules/42",
+      body:{required_room_id:Number(room) || null,pc_policy:policy,department}});
+  }
 });

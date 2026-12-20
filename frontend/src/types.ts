@@ -266,3 +266,14 @@ export interface ScenarioHistory extends Scenario {
   runs: Run[];
   changed_run_ids: number[];
 }
+
+export interface RoomRule {
+  required_room_id: number | null;
+  pc_policy: "any" | "prefer_without" | "forbid";
+  department: string;
+}
+
+export interface RoomCatalog {
+  items: (RoomRule & {id: number; discipline: string; groups: string[]; inherited_department: string})[];
+  rooms: {id: number; name: string; has_pc: boolean; active: boolean}[];
+}

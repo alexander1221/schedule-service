@@ -265,6 +265,8 @@ def test_drafts_load_through_regular_importers(draft):
     assert m.WorkloadItem.objects.filter(semester=sem, week_pattern="alt_week").count() == 2
     assert m.SyncBlock.objects.filter(semester=sem).count() == len(blocks)
     club = m.WorkloadItem.objects.get(semester=sem, discipline__name="Киноклуб")
+    assert club.required_room.name == "Ц1 301"
+    assert club.department == "Кино"
     assert club.planning == "manual" and club.pairs_per_cycle == 4
     assert {g.name for g in club.groups.all()} == {"1КП1", "1КП2"}
     assert sorted((p.week, p.day, p.pair, p.room.name) for p in club.pins.all()) == [

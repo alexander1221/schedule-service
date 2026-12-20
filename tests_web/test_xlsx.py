@@ -334,3 +334,24 @@ def test_visit_days_roundtrip_partial_import_and_validation(synthetic):
     teacher = build_problem(sem).teacher_by_id[str(t.pk)]
     assert (teacher.min_visit_days, teacher.min_visit_days_hard) == (2, False)
     assert (teacher.max_visit_days, teacher.max_visit_days_hard) == (3, True)
+
+
+def test_room_rules_round_trip_and_old_sheet():
+    from tests.helpers import add_item, tiny
+    from timetable.services.problem import import_problem
+
+    p = tiny()
+    add_item(p, "x", department="Кино", pc_policy="prefer_without", required_room_id="r1")
+    sem, ids = import_problem(p, "Кабинет")
+    wb = _wb(export_workload(sem))
+    sheet = wb[SHEET]
+    sem.items.update(department="", pc_policy="any", required_room=None)
+    for old in (False, True):
+        if old:
+            for field in ("department", "pc_policy", "required_room"):
+                sheet.delete_cols(_col(sheet, field))
+        result = import_workload(sem, _save(wb), dry_run=False)
+        assert result.ok, result.errors
+        item = sem.items.get()
+        assert item.department == "Кино" and item.pc_policy == "prefer_without"
+        assert item.required_room_id == ids.rooms["r1"]

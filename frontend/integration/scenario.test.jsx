@@ -1,6 +1,7 @@
 // Запускается вместе с временным сервером из tests_web/scenario_handoff.py.
 import {fireEvent, render, screen, within, waitFor} from "@testing-library/react";
 import {vi} from "vitest";
+import {RoomRules} from "../src/RoomRules";
 import {Calculation} from "../src/Calculation";
 
 const endpoint = process.env.SCENARIO_TEST_URL;
@@ -17,10 +18,26 @@ test.runIf(endpoint)("открыть сценарий агента, измени
     });
   });
   try {
-    render(<Calculation semester={Number(process.env.TEST_SEM)} selected={null} run={null}
-      onRun={onRun} fail={fail} />);
+    const semester = Number(process.env.TEST_SEM);
     const click = name => fireEvent.click(screen.getByText(name));
     const change = (field, value) => fireEvent.change(field, {target: {value}});
+    const editor = render(<RoomRules semester={semester} editable={true} fail={fail} />);
+    click("Аудитории и оборудование занятий");
+    click("Загрузить занятия");
+    change(await screen.findByLabelText("Занятие семестра"), process.env.TEST_ITEM);
+    expect(screen.getByLabelText("Кафедра занятия").value).toBe("Кино");
+    expect(screen.getByLabelText("Аудитории с ПК").value).toBe("forbid");
+    const room = screen.getByLabelText("Обязательная аудитория");
+    change(room, process.env.TEST_PC);
+    click("Сохранить правила аудитории");
+    await waitFor(() => expect(fail).toHaveBeenCalledWith(expect.objectContaining({status:400})));
+    fail.mockClear();
+    change(room, process.env.TEST_PLAIN);
+    click("Сохранить правила аудитории");
+    await screen.findByText("Правила занятия сохранены.");
+    editor.unmount();
+
+    render(<Calculation semester={semester} selected={null} run={null} onRun={onRun} fail={fail} />);
     click("Расширенные настройки расчёта");
     click("Сценарии семестра");
     change(await screen.findByLabelText(/Открыть сценарий/), process.env.TEST_SID);

@@ -242,3 +242,99 @@ def test_mixed_format_block_counts_formats_like_validator():
     for c in (Crit.FMT_IN_TO_ONLINE, Crit.FMT_ONLINE_TO_IN, Crit.FMT_MIXED_DAY):
         assert model[c] == rep.breakdown[c], (c, model[c], rep.breakdown[c])
     assert rep.breakdown[Crit.FMT_MIXED_DAY] > 0  # смешанный слот виден обоим
+
+
+def test_required_room_moves_time_instead_of_using_free_room():
+    from scheduler.domain import Pin
+
+    p = tiny(n_groups=2, n_teachers=2)
+    add_item(p, "fixed", teacher="t2", groups=["g2"], required_room_id="r1")
+    add_item(p, "flex", required_room_id="r1")
+    p.pins = [Pin("fixed", B, "1-1", "r1")]
+    result = solve(p)
+    assert rooms_of(result, "flex") == {"r1"}
+    assert next(a.slot_id for a in result.variants[0].schedule.assignments if a.item_id == "flex") != "1-1"
+    p.pins.append(Pin("flex", B, "1-2", "r2"))
+    assert "pin_room" in {f.code for f in precheck(p)}
+
+
+def test_prefer_without_pc_and_hard_ban():
+    p = tiny()
+    equipped(p, {"computer": ["pc_rtx"], "plain": []})
+    item = add_item(p, "x", pc_policy="prefer_without")
+    assert rooms_of(solve(p), "x") == {"plain"}
+    p.rooms[1].active = False
+    reset(p)
+    result = solve(p)
+    assert rooms_of(result, "x") == {"computer"}
+    assert result.variants[0].breakdown[Crit.PC_ROOM] == 2
+    item.pc_policy = "forbid"
+    assert "pc_forbidden" in {f.code for f in precheck(p)}
+    assert "pc_forbidden" in {v.code for v in validate(p, result.variants[0].schedule).hard}
+
+
+def test_computer_class_fallback_is_explicit():
+    from scheduler.domain import RoomType
+
+    p = tiny(rooms=1)
+    p.room_types.extend([RoomType("lecture", "Лекционная"), RoomType("computer", "ПК")])
+    p.rooms[0].type_id = "computer"
+    item = add_item(p, "x", room_type="lecture")
+    assert not p.eligible_rooms([item])
+    item.pc_policy = "prefer_without"
+    assert solve(p).variants[0].breakdown[Crit.PC_ROOM] == 2
+    item.required_equipment = ["projector"]
+    assert not p.eligible_rooms([item])
+
+
+def test_merge_intersects_room_rules_and_counts_preference_once():
+    from scheduler.domain import Merge
+
+    p = tiny(n_groups=2, room_cap=50)
+    p.rooms[0].equipment = ["pc"]
+    first = add_item(p, "a", required_room_id="r1", pc_policy="prefer_without")
+    second = add_item(p, "b", groups=["g2"], pc_policy="prefer_without")
+    p.merges = [Merge("both", ["a", "b"])]
+    reset(p)
+    merged = Schedule([A("a", B, "1-1", "r1"), A("b", B, "1-1", "r1")])
+    report = validate(p, merged)
+    assert report.ok and report.breakdown[Crit.PC_ROOM] == 2
+    second.pc_policy = "forbid"
+    assert not p.eligible_rooms([first, second])
+    assert "merge_room" in {f.code for f in precheck(p)}
+    assert "pc_forbidden" in {v.code for v in validate(p, merged).hard}
+    second.pc_policy = "any"
+    second.required_room_id = "r2"
+    assert not p.eligible_rooms([first, second])
+    assert "required_room" in {v.code for v in validate(p, merged).hard}
+
+
+def test_required_room_checks_equipment_and_online_booking():
+    p = tiny()
+    equipped(p, {"studio": [], "other": ["projector"]})
+    item = add_item(p, "x", required_room_id="studio", required_equipment=["projector"])
+    assert "room_equipment" in {f.code for f in precheck(p)}
+    item.required_equipment = []
+    item.allow_online = True
+    assert "required_room" in {f.code for f in precheck(p)}
+    item.required_room_id = "missing"
+    item.allow_online = False
+    assert "required_room" in {f.code for f in precheck(p)}
+    remote = tiny()
+    add_item(remote, "y", online=True, teacher_in_room=True, required_room_id="r2")
+    assert rooms_of(solve(remote), "y") == {"r2"}
+
+
+def test_required_room_only_free_once_suffices_for_merge():
+    from scheduler.domain import Merge
+
+    p = tiny(n_groups=2, room_cap=50)
+    p.rooms[0].blocked = [s.id for s in p.slots if s.id != "1-1"]
+    add_item(p, "a", required_room_id="r1")
+    add_item(p, "b", groups=["g2"], required_room_id="r1")
+    p.merges = [Merge("both", ["a", "b"])]
+    reset(p)
+    assert not [f for f in precheck(p) if f.level == "error"]
+    result = solve(p)
+    assert result.variants[0].breakdown[Crit.MERGE_USED] == 1
+    assert {a.room_id for a in result.variants[0].schedule.assignments} == {"r1"}

@@ -55,6 +55,12 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--server", required=True)
     parser.add_argument("--json", action="store_true")
     commands = parser.add_subparsers(dest="action", required=True)
+    rooms = commands.add_parser("room-rules", help="Аудитории и правила занятий")
+    rooms.add_argument("semester", type=int)
+    change = commands.add_parser("set-room-rule", help="Заменить правила аудитории занятия")
+    change.add_argument("semester", type=int)
+    change.add_argument("item", type=int)
+    change.add_argument("rule", help="JSON с required_room_id, pc_policy и department")
     rules = commands.add_parser("teacher-rules", help="Правила преподавателя и пределы отступлений")
     rules.add_argument("semester", type=int)
     rules.add_argument("teacher", type=int)
@@ -126,6 +132,17 @@ def main(argv: list[str] | None = None) -> int:
         if args.action == "stop":
             run = api.post(f"/runs/{args.id}/cancel")
             print(json.dumps(run, ensure_ascii=False) if args.json else stop_summary(run))
+            return 0
+        if args.action in ("room-rules", "set-room-rule"):
+            path = f"/semesters/{args.semester}/room-rules"
+            if args.action == "room-rules":
+                result = api.get(path)
+            else:
+                rule = json.loads(args.rule)
+                if not isinstance(rule, dict):
+                    raise ApiError("Укажите правило объектом JSON")
+                result = api.patch(f"{path}/{args.item}", rule)
+            print(json.dumps(result, ensure_ascii=False, indent=None if args.json else 2))
             return 0
         if args.action == "teacher-rules":
             data = api.get(f"/semesters/{args.semester}/teachers/{args.teacher}/rules")

@@ -20,6 +20,8 @@ from timetable.services.problem import import_problem
 def test_scenario_handoff(dispatcher, live_server, monkeypatch, capsys):
     problem = tiny(n_teachers=2, n_groups=2)
     problem.policy.teacher_min_per_day_hard = True
+    problem.rooms[1].equipment = ["pc"]
+    problem.disciplines[0].department = "ПиУП"
     add_item(problem, "short", teaching_weeks=12)
     add_item(problem, "long")
     add_item(problem, "other", teacher="t2", groups=["g2"], n=4)
@@ -38,6 +40,7 @@ def test_scenario_handoff(dispatcher, live_server, monkeypatch, capsys):
         weight_overrides={"teacher_pref": 0},
         optimization={"mode": "lex", "lex_levels": [["teacher_pref"]]},
     )
+    tools["set_room_rule"](sem.pk, ids.items["long"], None, "forbid", "Кино")
     tools["create_scenario"](sem.pk, "Агент", options=options)
     parent = sem.scenarios.get()
     original = parent.options
@@ -52,6 +55,9 @@ def test_scenario_handoff(dispatcher, live_server, monkeypatch, capsys):
             TEST_SEM=str(sem.pk),
             TEST_EXCLUDE=excluded,
             TEST_SID=str(parent.pk),
+            TEST_ITEM=str(ids.items["long"]),
+            TEST_PLAIN=str(ids.rooms["r1"]),
+            TEST_PC=str(ids.rooms["r2"]),
         ),
         check=True,
         timeout=60,
@@ -59,6 +65,12 @@ def test_scenario_handoff(dispatcher, live_server, monkeypatch, capsys):
     copy = sem.scenarios.get(parent=parent)
     monkeypatch.setenv("RASPISANIE_TOKEN", token)
     capsys.readouterr()
+    assert main(["--server", live_server.url, "--json", "room-rules", str(sem.pk)]) == 0
+    catalog = json.loads(capsys.readouterr().out)
+    assert catalog == client.get(f"/semesters/{sem.pk}/room-rules") == json.loads(tools["room_rules"](sem.pk))
+    lesson = next(i for i in catalog["items"] if i["id"] == ids.items["long"])
+    assert lesson["department"] == "Кино" and lesson["inherited_department"] == "ПиУП"
+    assert lesson["required_room_id"] == ids.rooms["r1"] and lesson["pc_policy"] == "forbid"
     assert main(["--server", live_server.url, "--json", "scenario-show", str(copy.pk)]) == 0
     result = json.loads(capsys.readouterr().out)
     assert result == client.get(f"/scenarios/{copy.pk}")
@@ -72,7 +84,9 @@ def test_scenario_handoff(dispatcher, live_server, monkeypatch, capsys):
     run = sem.runs.get()
     assert run.scenario_id == copy.pk
     call_command("solve_worker", "--once")
-    params = run.variants.get().params
+    variant = run.variants.get()
+    assert variant.assignments.get(item_id=ids.items["long"]).room_id == ids.rooms["r1"]
+    params = variant.params
     assert params["scoring_profile"] == preview["profile"]
     departures = params["departures"]
     assert {x["teacher_id"] for x in departures} == {str(ids.teachers["t1"])}
