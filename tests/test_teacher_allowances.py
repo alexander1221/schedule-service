@@ -73,6 +73,22 @@ def test_other_bounds(rule):
     assert not validate(p, schedule).ok and not solve(p).variants
 
 
+@pytest.mark.parametrize("end", [1, 2, 3])
+def test_pinned_day_limit_after_allowance_expires(end):
+    p = tiny(days=[1, 2])
+    p.teachers[0].max_per_day = 1
+    p.teachers[0].max_per_day_hard = True
+    add_item(p, "a")
+    add_item(p, "b", teaching_weeks=3)
+    p.pins = [Pin("a", Week.BOTH, "1-1"), Pin("b", Week.BOTH, "1-2")]
+    p.teacher_allowances = [tl.TeacherAllowance(tl.MAX_DAY, "t1", to_week=end)]
+    errors = [f for f in precheck(p) if f.level == "error"]
+    if end == 3:
+        assert not errors
+    else:
+        assert any(f.code == tl.MAX_DAY and f"неделя {end + 1}" in f.message for f in errors)
+
+
 def test_department_strictest_and_personal_prohibition():
     p = tiny()
     p.disciplines[0].department = "Кино"

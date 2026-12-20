@@ -239,6 +239,32 @@ def precheck(p: Problem) -> list[Finding]:
         bound = consecutive if required_run else None
         scoped = tl.TeacherLimits(p, t.id)
 
+        # Закрепления задают нижнюю границу нагрузки даже при свободных соседних днях.
+        pinned = [
+            pin for pin in p.pins if pin.item_id in p.item_by_id and t.id in p.item_by_id[pin.item_id].teacher_ids
+        ]
+        if pinned:
+            reported: set[int] = set()
+            for number, active in scoped.periods(tl.MAX_DAY):
+                occupied: dict[int, set[str]] = defaultdict(set)
+                for pin in pinned:
+                    if pin.item_id not in active or pin.week not in (Week.BOTH, p.week_parity(number)):
+                        continue
+                    pinned_slot = p.grid.slot_by_id.get(pin.slot_id)
+                    if pinned_slot is not None:
+                        occupied[pinned_slot.day].add(pinned_slot.id)
+                for day, ids in occupied.items():
+                    limit, hard = p.teacher_limit(t.id, day)
+                    if hard and limit is not None and day not in reported:
+                        maximum = scoped.bound(tl.MAX_DAY, limit, number, day)
+                        if len(ids) > maximum:
+                            err(
+                                tl.MAX_DAY,
+                                f"{t.name}, неделя {number}, {DAY_NAMES[day]}: "
+                                f"закреплено {len(ids)} пар при максимуме {maximum}",
+                            )
+                            reported.add(day)
+
         free: dict[Week, dict[int, int]] = {}
         onsite: dict[Week, dict[int, int]] = {}
         for k in CYCLE_WEEKS:
