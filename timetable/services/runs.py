@@ -57,6 +57,11 @@ def max_workers() -> int:
     return int(settings.SOLVER_MAX_WORKERS)
 
 
+def effective_workers(requested: int | None) -> int:
+    limit = max_workers()
+    return max(1, min(requested or limit, limit))
+
+
 def active_run(sem: m.Semester) -> m.SolveRun | None:
     return m.SolveRun.objects.filter(semester=sem, status__in=m.SolveRun.ACTIVE).first()
 
@@ -112,7 +117,7 @@ def enqueue(
                 created_by=user if getattr(user, "pk", None) else None,
                 time_limit_s=time_limit_s,
                 variants_requested=variants,
-                workers=max(1, min(workers or max_workers(), max_workers())),
+                workers=effective_workers(workers),
                 seed=seed,
                 min_diff=min_diff,
                 preset=preset,

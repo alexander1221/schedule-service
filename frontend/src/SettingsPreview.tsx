@@ -1,0 +1,70 @@
+import type { RunPreview, Scenario } from "./types";
+import { allowanceSummary } from "./TeacherLimits";
+
+type Options = Scenario["options"];
+const modeName = { weighted: "Взвешенная сумма", lex: "Лексикографические уровни" };
+
+export function SettingsPreview({ data, saved }: { data: RunPreview; saved?: Options }) {
+  const { effective: values, profile, builtin, requested_workers: requested, labels } = data;
+  const source = (key: keyof Options) => {
+    if (!data.supplied.includes(key)) return key === "workers" ? "Лимит сервера" : "По умолчанию";
+    const input = key === "workers" ? requested : values[key];
+    return saved && saved[key] === input ? "Из сценария" : "Введено вручную";
+  };
+  const rows: [keyof Options, string, string | number][] = [
+    ["time_limit_s", "Секунд на вариант", values.time_limit_s],
+    ["variants", "Число вариантов", values.variants],
+    ["workers", "Потоки", values.workers],
+    ["seed", "Начальное число", values.seed],
+    ["min_diff", "Минимум отличий", values.min_diff],
+    ["name_prefix", "Название", values.name_prefix],
+    ["reference_variant_id", "Пересборка", values.reference_variant_id ? "От варианта №" + values.reference_variant_id : "Новый расчёт"],
+  ];
+  const profileSource = values.preset_id === null ? "Встроенный" :
+    data.supplied.includes("preset_id") ? source("preset_id") : "Профиль по умолчанию";
+  const rule = values.visit_allowance;
+  const weights = Object.entries(profile.weights);
+  const changes = weights.filter(([key, weight]) => weight !== builtin.weights[key]).length;
+  const criteria = (level: string[]) => level.map(key => labels[key] ?? key).join(", ");
+  return <section className="settings-preview" aria-label="Предпросмотр настроек">
+    <h3>Параметры перед запуском</h3>
+    <p role="status">Расчёт не запущен. При запуске сервер проверит настройки заново.</p>
+    <table>
+      <thead><tr><th>Параметр</th><th>Значение</th><th>Источник</th></tr></thead>
+      <tbody>{rows.map(([key, label, value]) => <tr key={key}>
+        <th scope="row">{label}</th><td>{value}</td>
+        <td>{key === "workers" && requested !== null && requested !== values.workers
+          ? "Лимит сервера, запрошено " + requested : source(key)}</td>
+      </tr>)}</tbody>
+    </table>
+    {rule && <p>Преподаватель №{rule.teacher_id} · с недели {rule.from_week} разрешена одна пара</p>}
+    {values.teacher_allowances?.map((a, i) => <p key={i}>{allowanceSummary(a)}</p>)}
+    {!rule && !values.teacher_allowances?.length && <p>Без индивидуальных отступлений</p>}
+    <h3>{profile.name}{values.preset_id && " · №" + values.preset_id}</h3>
+    <p>{profileSource} · {modeName[profile.mode]}</p>
+    {profile.mode === "lex" && <>
+      <strong>Порядок уровней · {data.preset_levels ? "из профиля" : "встроенный"}</strong>
+      <ol>{profile.lex_levels.map((level, i) => <li key={i}>{criteria(level)}</li>)}</ol>
+    </>}
+    <details>
+      <summary>Веса критериев · отличий от встроенного профиля — {changes}</summary>
+      <table>
+        <thead><tr><th>Критерий</th><th>Вес</th><th>Встроенный вес</th><th>Источник</th></tr></thead>
+        <tbody>{weights.map(([key, value]) => <tr key={key}>
+          <th scope="row">{labels[key] ?? key}</th>
+          <td>{value !== builtin.weights[key] ? <strong>{value}</strong> : value}</td>
+          <td>{builtin.weights[key]}</td><td>{data.preset_weights.includes(key) ? "Профиль" : "Встроенный"}</td>
+        </tr>)}</tbody>
+      </table>
+    </details>
+    <details>
+      <summary>Стоимость предпочтений</summary>
+      <table>
+        <thead><tr><th>Оценка</th><th>Стоимость</th><th>Встроенная</th><th>Источник</th></tr></thead>
+        <tbody>{Object.entries(profile.pref_cost).sort(([a],[b]) => Number(a)-Number(b)).map(([key, value]) =>
+          <tr key={key}><th scope="row">{key}</th><td>{value}</td><td>{builtin.pref_cost[key] ?? "—"}</td>
+            <td>{data.preset_costs.includes(key) ? "Профиль" : "Встроенная"}</td></tr>)}</tbody>
+      </table>
+    </details>
+  </section>;
+}

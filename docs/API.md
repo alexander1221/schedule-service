@@ -57,6 +57,7 @@ DELETE) нужен заголовок `X-CSRFToken` со значением cook
 | `GET /semesters/{id}/items?teacher_id=&group_id=` | нагрузка с закреплениями | просмотр нагрузки |
 | `POST /semesters/{id}/pins` | закрепить пару: `{"item_id": 12, "week": "both", "day": 4, "pair": 6, "room_id": null}` | добавление закреплений |
 | `DELETE /pins/{id}` | снять закрепление | удаление закреплений |
+| `POST /semesters/{id}/runs/preview` | [проверить параметры и профиль без запуска](SAVED_SCENARIOS.md#предпросмотр-настроек), тело как у запуска | просмотр и добавление запусков |
 | `GET /semesters/{id}/runs` | запуски расчёта, новые сверху | просмотр запусков |
 | `POST /semesters/{id}/runs` | построить расписание: `{"time_limit_s": 300, "variants": 3, "reference_variant_id": 7}`; 409 — уже идёт расчёт (`active_run_id`) | добавление запусков |
 | `GET /runs/{id}` | ход и итог (`?log=true` — с журналом) | просмотр запусков |

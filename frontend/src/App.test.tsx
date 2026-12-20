@@ -57,6 +57,16 @@ function mockApi(opts: { gapCheck?: boolean; me401?: boolean; draft?: boolean; r
     const body = init?.body ? JSON.parse(String(init.body)) : undefined;
     calls.push({ method, url, body });
     const p = url.replace("/api/v1", "");
+    if (p === "/semesters/1/runs/preview") {
+      const builtin = {name: "Базовый", mode: "weighted", weights: {teacher_gaps: 10}, pref_cost: {}, lex_levels: []};
+      return json(200, {
+        effective: {...scenario.options, workers: 2, preset_id: 3}, requested_workers: 8,
+        supplied: ["workers"], builtin, profile: {...builtin, name: "Осенний", mode: "lex",
+          weights: {teacher_gaps: 91}, lex_levels: [["teacher_gaps"]]},
+        labels: {teacher_gaps: "Окна преподавателей"}, preset_weights: ["teacher_gaps"],
+        preset_levels: true, preset_costs: [],
+      });
+    }
     if (p === "/semesters/1/scenarios") {
       if (method === "GET") return json(200, [scenario]);
       if (opts.rejectAllowance) return json(400, { detail: "Личный минимум преподавателя нельзя изменить" });
@@ -445,6 +455,27 @@ test("не отправляет недопустимую неделю и пок�
   await waitFor(() => expect(calls.some(c => c.url.endsWith("/scenarios"))).toBe(true));
   await screen.findByText(/Личный минимум преподавателя нельзя изменить/);
   expect(screen.queryByText("Запустить сохранённый сценарий")).toBeNull();
+});
+
+test("предпросмотр показывает лимит и веса, не запускает расчёт и скрывается при правках", async () => {
+  const calls = mockApi();
+  render(<App />);
+  await lesson();
+  fireEvent.click(screen.getByText("Расширенные настройки расчёта"));
+  fireEvent.click(screen.getByText("Профиль и параметры поиска"));
+  fireEvent.change(screen.getByLabelText("Ядер"), {target: {value: "8"}});
+  fireEvent.click(screen.getByText("Проверить настройки"));
+  const panel = within(await screen.findByRole("region", {name: "Предпросмотр настроек"}));
+  expect(panel.getByText("Лимит сервера, запрошено 8")).toBeTruthy();
+  expect(panel.getByText(/Лексикографические уровни/)).toBeTruthy();
+  fireEvent.click(panel.getByText(/отличий от встроенного профиля — 1/));
+  expect(panel.getByText("91")).toBeTruthy();
+  const posts = calls.filter(c => c.method === "POST");
+  expect(posts).toHaveLength(1);
+  expect(posts[0].url.endsWith("/runs/preview")).toBe(true);
+  expect(posts[0].body).toMatchObject({workers: 8});
+  fireEvent.change(screen.getByLabelText("Ядер"), {target: {value: "1"}});
+  expect(screen.queryByRole("region", {name: "Предпросмотр настроек"})).toBeNull();
 });
 
 test("возврат к открытой редакции восстанавливает параметры без записи на сервер", async () => {
