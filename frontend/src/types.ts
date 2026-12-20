@@ -108,6 +108,11 @@ export type GapConsent =
   | { status: "granted"; minutes: GapBound; day: GapBound; week: GapBound };
 
 export interface CheckResult {
+  departures: {
+    teacher_id: string; name: string; week: number; day: number | null; slots: string[];
+    rule: string; label: string; baseline: number; limit: number; actual: number;
+    status: "allowed" | "blocked" | "granted" | "missing" | "revoked"; reason: string;
+  }[];
   gaps: { consent?: GapConsent | null; name: string; week_number: number; parity: string; day: number; after_pair: number; before_pair: number; minutes: number; lunch_minutes: number; day_count: number; week_count: number }[];
   ok: boolean;
   hard: Violation[];

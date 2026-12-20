@@ -12,7 +12,7 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Any, Literal
 
-from .calculations import describe, gap_report_text, run_parameters, scenario_text, start_run
+from .calculations import departure_text, describe, gap_report_text, run_parameters, scenario_text, start_run
 from .client import ApiClient, ApiError
 
 DAYS = {1: "Пн", 2: "Вт", 3: "Ср", 4: "Чт", 5: "Пт", 6: "Сб"}
@@ -321,6 +321,14 @@ def make_tools(api: ApiClient) -> list[ToolSpec]:
             out.append(line)
         return "\n".join(out)
 
+    def departure_report(
+        variant_id: int, moves: list[dict[str, Any]] | None = None, offset: int = 0, limit: int = 30
+    ) -> str:
+        """Отступления и причины блокировки без записи. Для переноса нужны item_id, week (both/odd/even),
+        day, pair, to_day, to_pair. До пяти причин блокировки на странице."""
+        report = api.post(f"/variants/{variant_id}/check", {"moves": moves or []})
+        return departure_text(report, offset, max(1, min(limit, 100)))
+
     def gap_report(variant_id: int, offset: int = 0, limit: int = 30) -> str:
         """Окна с обедом, согласия, превышения и причины блокировки. До пяти сообщений каждой категории."""
         report = api.post(f"/variants/{variant_id}/check", {"moves": []})
@@ -401,6 +409,7 @@ def make_tools(api: ApiClient) -> list[ToolSpec]:
         ToolSpec(stop_run, "Остановить расчёт", read_only=False),
         ToolSpec(variants, "Варианты расписания"),
         ToolSpec(gap_report, "Окна расписания"),
+        ToolSpec(departure_report, "Отступления от правил"),
         ToolSpec(compare_variants, "Сравнить варианты"),
         ToolSpec(check_move, "Проверить перенос"),
         ToolSpec(free_rooms, "Свободные аудитории"),

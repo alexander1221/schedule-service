@@ -62,6 +62,7 @@ class Report:
     issues: list[Issue] = field(default_factory=list)
     total: int = 0
     departures: list[dict[str, Any]] = field(default_factory=list)
+    blocked_departures: list[dict[str, Any]] = field(default_factory=list)
 
     @property
     def ok(self) -> bool:
@@ -602,20 +603,20 @@ def validate(
                     if diff <= 0:
                         continue
                     message = f"{t.name}, неделя {number}, {LABELS[criterion]}: {actual}, предел {bound}"
+                    entry = dict(
+                        rule=rule,
+                        teacher_id=t.id,
+                        week=number,
+                        day=day,
+                        slots=[s.id for s in selected],
+                        baseline=base,
+                        actual=actual,
+                    )
                     if diff > abs(bound - base):
+                        rep.blocked_departures.append(entry)
                         hard(Violation(rule, message))
                     else:
-                        rep.departures.append(
-                            dict(
-                                rule=rule,
-                                teacher_id=t.id,
-                                week=number,
-                                day=day,
-                                slots=[s.id for s in selected],
-                                baseline=base,
-                                actual=actual,
-                            )
-                        )
+                        rep.departures.append(entry)
                         add(criterion, penalty or diff, message)
         for number, active in p.visit_periods(t):
             parity = p.week_parity(number)

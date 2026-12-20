@@ -1,5 +1,6 @@
 import gapContract from "./gap-consent-contract.json";
 import teacherContract from "./teacher-contract.json";
+import departureContract from "./departure-contract.json";
 // Интерфейс целиком с подменённым API: загрузка, перенос мышью и без неё, проверка, пересборка, сравнение.
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { vi } from "vitest";
@@ -119,6 +120,7 @@ function mockApi(opts: { gapCheck?: boolean; me401?: boolean; draft?: boolean; r
     }
     if (p === "/variants/7/check")
       return json(200, {
+        departures: opts.gapCheck ? [] : [departureContract],
         gaps: [{ name: opts.gapCheck ? "Преподаватель" : "1ИТ1 · А",
           consent: opts.gapCheck ? gapContract : null, week_number: 3, parity: "odd", day: 2, after_pair: 2, before_pair: 4, minutes: 140, lunch_minutes: 40, day_count: opts.gapCheck ? 2 : 1, week_count: 2 }],
         ok: false,
@@ -203,6 +205,10 @@ test("перетаскивание: мгновенная проверка, шт�
   });
   screen.getByText("(+30)");
   screen.getByText("Иванова А.А.: Вт 2 — занята");
+  fireEvent.click(screen.getByText("Отступления после переносов"));
+  screen.getByText("Минимум очных пар · исходно 2, предел сценария 1, факт 1");
+  screen.getByText("Разрешено сценарием");
+  screen.getByText("Утверждение заблокировано");
   within(cell("2-2")).getByText("Математика"); // показано на новом месте
   expect(within(cell("1-1")).queryByText("Математика")).toBeNull();
 });
@@ -460,6 +466,18 @@ test("индивидуальное правило сохраняет день, �
   expect(screen.getByText("Запустить строгий расчёт")).toBeTruthy();
 });
 
+test("проверка отступлений без переноса показывает данные выбранного варианта", async () => {
+  const calls = mockApi();
+  render(<App />);
+  await lesson();
+  fireEvent.click(screen.getByText("Отступления"));
+  fireEvent.click(screen.getByRole("button", { name: "Проверить отступления" }));
+  await screen.findByText("Разрешено сценарием");
+  expect(checks(calls).at(-1)?.body).toEqual({ moves: [] });
+  screen.getByText("Пн, 2-я пара");
+  screen.getByText(/неделя 13, Пн/);
+});
+
 test("окно подгруппы включает обед", async () => {
   mockApi();
   render(<App />);
@@ -504,6 +522,8 @@ test("проверка окон отделяет блокировку от по�
   fireEvent.click(screen.getByText("Окна"));
   fireEvent.click(screen.getByRole("button", {name:"Показать окна"}));
   await screen.findByText("Окна препятствуют утверждению");
+  fireEvent.click(screen.getByText("Отступления"));
+  screen.getByText("Использованных отступлений нет.");
   expect(screen.getByText("140 минут, предел 120")).toBeTruthy();
   expect(screen.getByText("Минут до 120 (цель 110), превышение на 20")).toBeTruthy();
   fireEvent.click(screen.getByText(/Превышены пожелания/));

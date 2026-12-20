@@ -6,6 +6,7 @@
 
 from __future__ import annotations
 
+from copy import copy
 from typing import Any
 
 from django.db import transaction
@@ -124,16 +125,17 @@ def load_variant(v: m.ScheduleVariant) -> tuple[Problem, Schedule]:
     return problem, sched
 
 
-def load_for_report(v: m.ScheduleVariant) -> tuple[Problem, Schedule, set[str]]:
+def load_for_report(v: m.ScheduleVariant) -> tuple[Problem, Schedule, set[str], Problem]:
     """Снимок расписания с актуальными согласиями для проверки и утверждения."""
-    problem, schedule = load_variant(v)
+    snapshot, schedule = load_variant(v)
+    problem = copy(snapshot)
     problem.gap_limits, revoked = read_gap_policy(v.semester)
     problem.teacher_allowances = [a for a in problem.teacher_allowances if a.rule not in GAP_RULES]
-    return problem, schedule, revoked
+    return problem, schedule, revoked, snapshot
 
 
 def load_for_check(v: m.ScheduleVariant) -> tuple[Problem, Schedule]:
-    problem, schedule, _ = load_for_report(v)
+    problem, schedule, _, _ = load_for_report(v)
     return problem, schedule
 
 
