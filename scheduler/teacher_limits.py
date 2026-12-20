@@ -4,8 +4,11 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
-    from .domain import Problem
+    from .domain import GapLimits, Problem
 
+GAP_DRAFT = "teacher_gap_draft"
+GAP_EXTENSION = "teacher_gap_extension"
+GAP_RULES = (GAP_DRAFT, GAP_EXTENSION)
 MIN_DAY = "teacher_min_day"
 MAX_DAY = "teacher_max_day"
 CONSEC = "teacher_max_consec"
@@ -26,6 +29,9 @@ class TeacherAllowance:
     from_week: int = 1
     to_week: int | None = None
     deviation: int = 1
+    minutes: int | None = None
+    per_day: int | None = None
+    per_week: int | None = None
 
     def targets(self, p: "Problem", teacher: str) -> bool:
         if self.teacher_id is not None and self.teacher_id != teacher:
@@ -72,7 +78,22 @@ def allowance_error(p: "Problem") -> str | None:
     from .constraints import CONSTRAINTS
 
     for a in p.teacher_allowances:
-        if a.rule not in (*DAILY, *WEEKLY) or not 1 <= a.deviation <= CONSTRAINTS[a.rule].max_deviation:
+        if a.rule in GAP_RULES:
+            teacher = p.teacher_by_id.get(a.teacher_id or "")
+            if not teacher or a.department or a.day is not None or not a.targets(p, teacher.id):
+                return "Для окон укажите одного преподавателя с нагрузкой без фильтра кафедры или дня"
+            if teacher.forbid_allowances:
+                return f"{teacher.name}: установлен личный запрет на отступления"
+            if a.rule == GAP_EXTENSION and teacher.id not in p.gap_limits:
+                return "Для расширения пределов требуется действующее согласие"
+            if a.rule == GAP_DRAFT and teacher.id in p.gap_limits:
+                return "У преподавателя уже есть согласие. Уберите разрешение на несогласованные окна"
+            if a.deviation != 1 or any(
+                type(value) is not int or not 1 <= value <= maximum
+                for value, maximum in ((a.minutes, 1440), (a.per_day, 12), (a.per_week, 72))
+            ):
+                return "Укажите пределы окна в минутах, за день и за неделю"
+        elif a.rule not in (*DAILY, *WEEKLY) or not 1 <= a.deviation <= CONSTRAINTS[a.rule].max_deviation:
             return "Недопустимое правило или величина отступления"
         if not (a.teacher_id or a.department):
             return "Укажите преподавателя или кафедру"
@@ -87,6 +108,8 @@ def allowance_error(p: "Problem") -> str | None:
             return "Проверьте границы недель в семестре"
         if not any(a.applies(p, n, a.day) and (end is None or n <= end) for n in (a.from_week, a.from_week + 1)):
             return "В периоде нет недели выбранной чётности"
+        if a.rule in GAP_RULES:
+            continue
         matched = False
         for t in p.teachers:
             if not a.targets(p, t.id):
@@ -114,6 +137,27 @@ class TeacherLimits:
         self.rules = [
             a for a in p.teacher_allowances if not p.teacher_by_id[key].forbid_allowances and a.targets(p, key)
         ]
+
+    def gap_weeks(self, items: set[str]) -> list[int]:
+        numbers = {1, 2, *self.p.later_week_samples(items)}
+        for a in self.rules:
+            if a.rule in GAP_RULES:
+                numbers.update((a.from_week, a.from_week + 1))
+                if a.to_week is not None:
+                    numbers.update((a.to_week + 1, a.to_week + 2))
+        return sorted(numbers)
+
+    def draft_limits(self, number: int) -> "GapLimits | None":
+        from .domain import GapLimits
+
+        rules = [a for a in self.rules if a.rule in GAP_RULES and a.applies(self.p, number, None)]
+        if not rules or any(not (a.minutes and a.per_day and a.per_week) for a in rules):
+            return None
+        return GapLimits(
+            min(a.minutes or 0 for a in rules),
+            min(a.per_day or 0 for a in rules),
+            min(a.per_week or 0 for a in rules),
+        )
 
     def scoped(self, rule: str) -> bool:
         return any(a.rule == rule for a in self.rules)

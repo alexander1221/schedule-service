@@ -5,6 +5,7 @@ from dataclasses import dataclass, replace
 from itertools import pairwise
 
 from .domain import Assignment, Problem, Slot, weeks_of
+from .teacher_limits import TeacherLimits
 
 
 @dataclass(frozen=True)
@@ -24,7 +25,7 @@ class Gap:
     week_count: int = 0
 
 
-def schedule_gaps(p: Problem, assignments: list[Assignment]) -> list[Gap]:
+def schedule_gaps(p: Problem, assignments: list[Assignment], *, teachers_only: bool = False) -> list[Gap]:
     """По одному срезу каждой чётности при изменении состава занятий."""
     audiences: dict[tuple[str, str, tuple[str, ...]], list[Assignment]] = defaultdict(list)
     for a in assignments:
@@ -33,6 +34,8 @@ def schedule_gaps(p: Problem, assignments: list[Assignment]) -> list[Gap]:
             continue
         for tid in item.teacher_ids:
             audiences["teacher", tid, ()].append(a)
+        if teachers_only:
+            continue
         whole, subs = p.occupancy(item)
         for gid in set(whole) | {p.subgroup_by_id[s].group_id for s in subs}:
             for cell in p.group_cells(gid):
@@ -45,7 +48,10 @@ def schedule_gaps(p: Problem, assignments: list[Assignment]) -> list[Gap]:
         if cell:
             name += " · " + " / ".join(p.subgroup_by_id[s].name for s in cell)
         ids = {a.item_id for a in rows}
-        for number in sorted({1, 2, *p.later_week_samples(ids)}):
+        numbers = (
+            TeacherLimits(p, key).gap_weeks(ids) if kind == "teacher" else sorted({1, 2, *p.later_week_samples(ids)})
+        )
+        for number in numbers:
             parity = p.week_parity(number)
             period: list[Gap] = []
             days: dict[int, set[Slot]] = defaultdict(set)

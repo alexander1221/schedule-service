@@ -15,13 +15,16 @@ from enum import Enum
 from pathlib import Path
 from typing import Any, TypeVar
 
-from .domain import Problem, Schedule
+from .domain import GapLimits, Problem, Schedule
 
 SCHEMA_VERSION = 1
 T = TypeVar("T")
 
 
 def to_jsonable(obj: Any) -> Any:
+    if isinstance(obj, GapLimits):
+        # Сохраняем хеш старых снимков с обязательными лимитами.
+        return {key: value for key, value in dataclasses.asdict(obj).items() if value is not None}
     if dataclasses.is_dataclass(obj) and not isinstance(obj, type):
         return {f.name: to_jsonable(getattr(obj, f.name)) for f in dataclasses.fields(obj)}
     if isinstance(obj, Enum):

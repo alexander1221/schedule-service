@@ -221,7 +221,10 @@ export function GapPanel({ variantId, draft, check }: { variantId: number; draft
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
   const [query, setQuery] = useState("");
-  const rows = (draft ? check : base)?.gaps;
+  const result = draft ? check : base;
+  const rows = result?.gaps;
+  const blockers = result?.hard.filter(v => v.code.startsWith("teacher_gap_")) ?? [];
+  const preferences = result?.warnings.filter(v => v.code.startsWith("teacher_gap_")) ?? [];
   const filtered = rows?.filter(g => g.name.toLowerCase().includes(query.trim().toLowerCase()));
   async function load() {
     setLoading(true);
@@ -238,7 +241,15 @@ export function GapPanel({ variantId, draft, check }: { variantId: number; draft
     <section className="panel" aria-label="Окна">
       <details>
         <summary>Окна{draft ? " после переносов" : ""}</summary>
-        {!draft && !base && <button type="button" disabled={loading} onClick={load}>Показать окна</button>}
+        {!draft && <button type="button" disabled={loading} onClick={load}>{base ? "Обновить проверку" : "Показать окна"}</button>}
+        {blockers.length > 0 && <div className="bad">
+          <strong>Окна препятствуют утверждению</strong>
+          <ul>{blockers.map((v, i) => <li key={i}>{v.message}</li>)}</ul>
+        </div>}
+        {preferences.length > 0 && <details>
+          <summary>Превышены пожелания в пределах согласия ({preferences.length})</summary>
+          <ul>{preferences.map((v, i) => <li key={i}>{v.message}</li>)}</ul>
+        </details>}
         {!draft && error && <p role="alert">{error}</p>}
         {filtered && <>
           <p className="muted">По одной неделе каждой чётности за период. Обед входит во время ожидания.</p>

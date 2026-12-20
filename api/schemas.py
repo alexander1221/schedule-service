@@ -131,8 +131,22 @@ class TeacherAllowanceIn(Schema, extra="forbid"):
     deviation: int = Field(1, ge=1, le=2, strict=True)
 
 
+class GapDraftIn(Schema, extra="forbid"):
+    rule: Literal["teacher_gap_draft", "teacher_gap_extension"]
+    teacher_id: str = Field(pattern=r"^[1-9][0-9]*$")
+    minutes: int = Field(ge=1, le=1440, strict=True)
+    per_day: int = Field(ge=1, le=12, strict=True)
+    per_week: int = Field(ge=1, le=72, strict=True)
+    parity: WeekIn = "both"
+    from_week: int = Field(1, ge=1, strict=True)
+    to_week: int | None = Field(None, ge=1, strict=True)
+    day: None = None
+    department: None = None
+    deviation: Literal[1] = 1
+
+
 class RunIn(Schema, extra="forbid"):
-    teacher_allowances: list[TeacherAllowanceIn] = Field(default_factory=list, max_length=100)
+    teacher_allowances: list[TeacherAllowanceIn | GapDraftIn] = Field(default_factory=list, max_length=100)
     visit_allowance: VisitAllowanceIn | None = None
     time_limit_s: int = Field(300, ge=10, le=7200, description="время на один вариант, с")
     variants: int = Field(3, ge=1, le=10)
@@ -159,7 +173,7 @@ class TeacherDeparture(VisitDeparture):
 
 
 class RunOut(Schema):
-    teacher_allowances: list[TeacherAllowanceIn]
+    teacher_allowances: list[TeacherAllowanceIn | GapDraftIn]
     scenario_id: int | None
     scenario_revision: int | None
     solver_version: str

@@ -451,6 +451,34 @@ class VisitAllowance:
     minimum: int = VISIT_FLOOR
 
 
+@dataclass(frozen=True)
+class GapLimits:
+    minutes: int
+    per_day: int
+    per_week: int
+    max_minutes: int | None = None
+    max_per_day: int | None = None
+    max_per_week: int | None = None
+
+    def ceiling(self) -> GapLimits:
+        return GapLimits(
+            self.max_minutes or self.minutes,
+            self.max_per_day or self.per_day,
+            self.max_per_week or self.per_week,
+        )
+
+    def __post_init__(self) -> None:
+        if min(self.minutes, self.per_day, self.per_week) < 1:
+            raise ValueError("Лимиты окон должны быть положительными")
+        for target, maximum in (
+            (self.minutes, self.max_minutes),
+            (self.per_day, self.max_per_day),
+            (self.per_week, self.max_per_week),
+        ):
+            if maximum is not None and maximum <= target:
+                raise ValueError("Допустимый максимум должен быть выше основного лимита")
+
+
 @dataclass
 class Problem:
     semester: Semester
@@ -469,6 +497,7 @@ class Problem:
 
     visit_allowance: VisitAllowance | None = None
     teacher_allowances: list[TeacherAllowance] = field(default_factory=list)
+    gap_limits: dict[str, GapLimits] = field(default_factory=dict)
 
     def allowance_error(self) -> str | None:
         rule = self.visit_allowance

@@ -14,10 +14,11 @@ from scheduler.criteria import PRESETS, Crit, Mode, WeightProfile
 from scheduler.domain import Assignment, Problem, Schedule, VisitAllowance, Week
 from scheduler.serialization import problem_from_dict, problem_to_dict
 from scheduler.solver import CpSatSolver, ProgressCallback, SolveParams, SolveResult
-from scheduler.teacher_limits import TeacherAllowance
+from scheduler.teacher_limits import GAP_RULES, TeacherAllowance
 from scheduler.validator import Report, validate
 
 from .. import models as m
+from .gap_consent import current_gap_limits
 from .problem import build_problem
 
 
@@ -123,6 +124,14 @@ def load_variant(v: m.ScheduleVariant) -> tuple[Problem, Schedule]:
     return problem, sched
 
 
+def load_for_check(v: m.ScheduleVariant) -> tuple[Problem, Schedule]:
+    """Снимок расписания с актуальными согласиями для проверки и утверждения."""
+    problem, schedule = load_variant(v)
+    problem.gap_limits = current_gap_limits(v.semester)
+    problem.teacher_allowances = [a for a in problem.teacher_allowances if a.rule not in GAP_RULES]
+    return problem, schedule
+
+
 class ApproveError(Exception):
     pass
 
@@ -132,10 +141,13 @@ def approve_variant(v: m.ScheduleVariant) -> None:
     """Утвердить вариант: остальные варианты семестра — в черновики. Вариант с жёсткими
     нарушениями (по независимому валидатору) утвердить нельзя."""
     # Сериализуем утверждения одного семестра, даже когда пока нет утверждённого варианта.
-    m.Semester.objects.select_for_update().get(pk=v.semester_id)
-    current = m.ScheduleVariant.objects.get(pk=v.pk)
-    problem, sched = load_variant(current)
+    semester = m.Semester.objects.select_for_update().get(pk=v.semester_id)
+    current = semester.variants.get(pk=v.pk)
+    problem, sched = load_for_check(current)
     rep = validate(problem, sched)
+    for issue in rep.hard:
+        if issue.code.startswith("teacher_gap_"):
+            raise ApproveError(f"Вариант нельзя утвердить: {issue.message}")
     if not rep.ok:
         raise ApproveError(f"Вариант нельзя утвердить: {len(rep.hard)} жёстких нарушений")
     m.ScheduleVariant.objects.filter(semester_id=v.semester_id, status=m.ScheduleVariant.Status.APPROVED).exclude(

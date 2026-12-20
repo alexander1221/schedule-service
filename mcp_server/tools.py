@@ -195,7 +195,11 @@ def make_tools(api: ApiClient) -> list[ToolSpec]:
         """Создать или скопировать сценарий. options принимает time_limit_s, variants, preset_id,
         reference_variant_id, workers, seed, min_diff, name_prefix и visit_allowance (teacher_id: str, from_week: int).
         Для нескольких правил используйте teacher_allowances как в start_calculation.
-        Неуказанные поля наследуются от parent_id. Для строгого режима передайте visit_allowance=null."""
+        Только в сценарии можно исследовать окна без согласия через teacher_allowances с rule=teacher_gap_draft,
+        teacher_id (строка), minutes (с обедом), per_day, per_week, parity, from_week и to_week.
+        Для превышения уже согласованных пределов используйте teacher_gap_extension с теми же полями.
+        Такое разрешение не даёт согласия на утверждение. Неуказанные поля наследуются от parent_id.
+        Для строгого режима передайте visit_allowance=null и teacher_allowances=[]."""
         return scenario_text(
             api.post(
                 f"/semesters/{semester_id}/scenarios", {"name": name, "parent_id": parent_id, "options": options or {}}

@@ -40,8 +40,14 @@ def run_parameters(run: dict[str, Any]) -> list[str]:
         scope = ", ".join(
             filter(None, [f"преподаватель №{a['teacher_id']}" if a.get("teacher_id") else "", a.get("department")])
         )
+        kind = "расширение пределов" if a["rule"] == "teacher_gap_extension" else "окна без согласия"
+        limit = (
+            f"{kind}, только черновик · {a['minutes']} мин · {a['per_day']} за день · {a['per_week']} за неделю"
+            if a["rule"] in ("teacher_gap_draft", "teacher_gap_extension")
+            else f"{a['rule']} · отклонение до {a['deviation']}"
+        )
         lines.append(
-            f"{scope} · {a['rule']} · отклонение до {a['deviation']} · "
+            f"{scope} · {limit} · "
             f"недели {a['from_week']}–{a.get('to_week') or 'конец'}, {a['parity']}, день {a.get('day') or 'любой'}"
         )
     return lines
@@ -58,9 +64,15 @@ def describe(run: dict[str, Any]) -> str:
         for d in run.get("departures", {}).get(str(vid), []):
             prefix = f"{d['rule']} · преподаватель №{d['teacher_id']} · " if d.get("rule") else ""
             day = f", день {d['day']}" if d["day"] else ""
-            lines.append(
-                f"{prefix}Неделя {d['week']}{day}, слоты {', '.join(d['slots'])}: {d['actual']} из {d['baseline']}"
+            actual = (
+                f"окно {d['actual']} мин, требуется согласие"
+                if d.get("rule") == "teacher_gap_draft"
+                else f"{d['actual']} из {d['baseline']}"
             )
+            if (d.get("rule") or "").startswith("teacher_gap_extension_"):
+                unit = {"minutes": "мин", "day": "окон в день", "week": "окон в неделю"}[d["rule"].split("_")[-1]]
+                actual = f"{d['actual']} {unit}, согласовано до {d['baseline']}, требуется новое согласие"
+            lines.append(f"{prefix}Неделя {d['week']}{day}, слоты {', '.join(d['slots'])}: {actual}")
     return "\n".join([*lines, run["message"]]).strip()
 
 

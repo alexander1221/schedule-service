@@ -29,7 +29,7 @@ from scheduler.validator import validate
 from . import models as m
 from .services.problem import ProblemBuildError, build_problem, manual_items_status
 from .services.runs import RunConflict, active_run, enqueue, max_workers, request_cancel
-from .services.variants import ApproveError, approve_variant, default_preset, load_variant
+from .services.variants import ApproveError, approve_variant, default_preset, load_for_check, load_variant
 from .widgets import BusyGridField, BusyGridWidget, PrefGridField, PrefGridWidget, grid_for
 from .xlsx.references import export_references, import_references
 from .xlsx.workload import export_workload, import_workload
@@ -1846,7 +1846,7 @@ class ScheduleVariantAdmin(admin.ModelAdmin):
     @admin.action(description="Перепроверить независимым валидатором")
     def revalidate(self, request: HttpRequest, queryset: QuerySet[m.ScheduleVariant]) -> None:
         for v in queryset:
-            problem, sched = load_variant(v)
+            problem, sched = load_for_check(v)
             rep = validate(problem, sched)
             level = messages.SUCCESS if rep.ok else messages.ERROR
             messages.add_message(request, level, f"«{v.name}»: жёстких нарушений {len(rep.hard)}, штраф {rep.total}")
@@ -1955,3 +1955,25 @@ class SolveRunAdmin(admin.ModelAdmin):
         elif run.is_active:
             messages.info(request, "Остановка запрошена: через несколько секунд расчёт сохранит найденное.")
         return HttpResponseRedirect(reverse("admin:timetable_solverun_change", args=[pk]))
+
+
+@admin.register(m.TeacherGapDecision)
+class TeacherGapDecisionAdmin(admin.ModelAdmin):
+    list_display = ("teacher", "semester", "granted", "minutes", "per_day", "per_week", "author", "created_at")
+    list_filter = ("semester", "granted")
+    ordering = ("-pk",)
+    readonly_fields = ("author", "created_at")
+    search_fields = ("teacher__name",)
+
+    def has_change_permission(self, request: HttpRequest, obj: Any = None) -> bool:
+        return False
+
+    def has_delete_permission(self, request: HttpRequest, obj: Any = None) -> bool:
+        return False
+
+    def has_add_permission(self, request: HttpRequest) -> bool:
+        return not getattr(request, "api_token", None) and super().has_add_permission(request)
+
+    def save_model(self, request: HttpRequest, obj: m.TeacherGapDecision, form: Any, change: bool) -> None:
+        obj.author_id = request.user.pk
+        super().save_model(request, obj, form, change)

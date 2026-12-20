@@ -28,6 +28,8 @@ FIRST_LATER_WEEK = 3  # первые две недели задают повто
 # Белый список для API задаёт RunIn. Регистрация правила сама по себе не открывает его для изменения.
 CONSTRAINTS = MappingProxyType(
     {
+        "teacher_gap_draft": Constraint("окон", "преподаватель и недели сценария", 1, "before_preferences", True),
+        "teacher_gap_extension": Constraint("окон", "преподаватель и недели сценария", 1, "before_preferences", True),
         "teacher_min_day": VISIT_MINIMUM,
         "teacher_max_day": Constraint("пар в день", "преподаватель, день и неделя", 2, "before_preferences"),
         "teacher_max_consec": Constraint("пар подряд", "преподаватель, день и неделя", 2, "before_preferences"),

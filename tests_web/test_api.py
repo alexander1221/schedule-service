@@ -257,7 +257,7 @@ def test_check_as_is_and_with_move(api, variant):
     assert variant.assignments.count() > 0  # вариант не меняется
 
 
-def test_approve_and_diff(api, synthetic, variant):
+def test_approve_and_diff(api, synthetic, variant, dispatcher, client):
     sem, ids, planted, _ = synthetic
     from timetable.services.problem import build_problem
 
@@ -271,7 +271,9 @@ def test_approve_and_diff(api, synthetic, variant):
     v2 = save_variant(sem, p, sched, "Изменённый")
     assert api.post(f"{API}/variants/{v2.pk}/diff").status_code == 405
     assert api.get(f"{API}/variants/{v2.pk}/diff").status_code == 400  # нет утверждённого и эталона
-    r = jpost(api, f"{API}/variants/{variant.pk}/approve")
+    assert jpost(api, f"{API}/variants/{variant.pk}/approve").status_code == 403
+    client.force_login(dispatcher)
+    r = jpost(client, f"{API}/variants/{variant.pk}/approve")
     assert r.status_code == 200 and r.json()["status"] == "approved"
     assert api.get(f"{API}/semesters/{sem.pk}").json()["approved_variant_id"] == variant.pk
     d = api.get(f"{API}/variants/{v2.pk}/diff").json()  # по умолчанию — с утверждённым
@@ -851,6 +853,7 @@ def test_scenario_digest_before_teacher_allowances():
     p = tiny()
     source = problem_to_dict(p)
     old = problem_to_dict(p)
+    old["problem"].pop("gap_limits")
     old["problem"].pop("teacher_allowances")
     for t in old["problem"]["teachers"]:
         t.pop("forbid_allowances")
@@ -879,3 +882,26 @@ def test_gap_clients(variant, dispatcher, monkeypatch, capsys, local_transport):
     assert json.loads(capsys.readouterr().out) == rows
     tools = {t.name: t.fn for t in make_tools(client)}
     assert f"{rows[0]['minutes']} мин" in tools["gap_report"](variant.pk)
+
+
+def test_gap_permission_requires_saved_scenario(api):
+    from tests.helpers import add_item, tiny
+    from timetable.services.problem import import_problem
+
+    p = tiny()
+    add_item(p, "lesson")
+    sem, ids = import_problem(p, "Draft")
+    path = f"{API}/semesters/{sem.pk}"
+    rule = dict(rule="teacher_gap_draft", teacher_id=str(ids.teachers["t1"]), minutes=140, per_day=1, per_week=2)
+    options = dict(teacher_allowances=[rule])
+    assert jpost(api, path + "/runs", options).status_code == 400
+    url = path + "/scenarios"
+    bad = dict(name="bad", options=dict(teacher_allowances=[{**rule, "minutes": 0}]))
+    assert jpost(api, url, bad).status_code == 422
+    response = jpost(api, url, dict(name="Draft", options=options))
+    assert response.status_code == 201
+    scenario = response.json()
+    assert scenario["options"]["teacher_allowances"][0]["minutes"] == 140
+    started = jpost(api, f"{API}/scenarios/{scenario['id']}/runs")
+    assert started.status_code == 201
+    assert started.json()["teacher_allowances"][0]["per_week"] == 2

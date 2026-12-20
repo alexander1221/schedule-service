@@ -16,6 +16,7 @@ from scheduler import domain as d
 from scheduler.defaults import course_limits, shift_prefs
 
 from .. import models as m
+from .gap_consent import current_gap_limits
 
 
 class ProblemBuildError(ValueError):
@@ -194,6 +195,7 @@ def build_problem(sem: m.Semester) -> d.Problem:
         check_capacity=sem.check_capacity,
     )
     return d.Problem(
+        gap_limits=current_gap_limits(sem),
         semester=semester,
         courses=courses,
         groups=groups,
