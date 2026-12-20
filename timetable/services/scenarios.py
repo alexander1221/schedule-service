@@ -47,7 +47,7 @@ def solver_version() -> str:
 
 
 def prepare(
-    semester: m.Semester, options: dict[str, Any]
+    semester: m.Semester, options: dict[str, Any], *, include_scope: bool = False
 ) -> tuple[dict[str, Any], m.WeightPreset | None, m.ScheduleVariant | None]:
     problem = build_problem(semester)
     source = problem_to_dict(problem)
@@ -88,4 +88,15 @@ def prepare(
         "reference": schedule_to_dict(load_variant(ref)[1]) if ref else None,
         "options": options,
     }
+    if include_scope:
+        snapshot["scope"] = {
+            "groups": [{"id": g.id, "name": g.name, "course": g.course} for g in problem.groups],
+            "eligible_teacher_ids": [
+                [t.id for t in problem.teachers if rule.eligible(problem, t.id)] for rule in problem.teacher_allowances
+            ],
+            "first_parity": problem.week_parity(1).value,
+            "final_week": problem.semester.final_week,
+            "pin_count": len(problem.pins),
+            "reference_name": ref.name if ref else None,
+        }
     return snapshot, preset, ref

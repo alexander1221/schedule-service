@@ -258,6 +258,8 @@ def make_tools(api: ApiClient) -> list[ToolSpec]:
         Вместо них teacher_allowances — список объектов с rule (teacher_min_day, teacher_max_day,
         teacher_max_consec, teacher_min_visits, teacher_max_visits), teacher_id строкой или department,
         from_week, to_week, parity (odd/even/both), deviation, day для дневных правил.
+        Выбор по нагрузке: group_id строкой или course числом. all_teachers=true отдельно от фильтров.
+        Для массового выбора exclude_teacher_ids — список строк. Для окон нужен один преподаватель.
         Время в секундах на вариант."""
         return describe(
             start_run(

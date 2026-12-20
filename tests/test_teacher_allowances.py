@@ -173,3 +173,48 @@ def test_department_excludes_opt_out_and_soft_minimum():
     assert {d["teacher_id"] for d in report.departures} == {"t1", "t2"}
     p.teacher_allowances = [tl.TeacherAllowance(tl.MIN_DAY, "t3")]
     assert p.allowance_error()
+
+
+def test_scope_uses_same_lesson_subgroups_and_exclusions():
+    from scheduler.domain import Course
+
+    from .helpers import add_subgroups
+
+    p = tiny(n_groups=2, n_teachers=3)
+    p.courses.append(Course(2))
+    p.groups[1].course = 2
+    p.disciplines[0].department = "Кино"
+    add_subgroups(p, "g2")
+    add_item(p, "a", subgroups=["g2laba"])
+    add_item(p, "b", teacher="t2", groups=["g2"], disc="d2")
+    add_item(p, "c", teacher="t2", groups=["g1"])
+    add_item(p, "d", teacher="t3", groups=["g2"])
+    for teacher in p.teachers:
+        teacher.minimum_mode = "hard"
+        teacher.onsite_minimum = 2
+    p.teachers[2].forbid_allowances = True
+    for rule in (
+        tl.TeacherAllowance(tl.MIN_DAY, group_id="g2", department="Кино"),
+        tl.TeacherAllowance(tl.MIN_DAY, course=2, exclude_teacher_ids=["t2"]),
+        tl.TeacherAllowance(tl.MIN_DAY, all_teachers=True, exclude_teacher_ids=["t2"]),
+    ):
+        p.teacher_allowances = [rule]
+        assert not p.allowance_error()
+        restored = problem_from_dict(problem_to_dict(p))
+        assert restored.teacher_allowances == [rule]
+        assert [tl.TeacherLimits(restored, t.id).bound(tl.MIN_DAY, 2, 1, 1) for t in p.teachers] == [1, 2, 2]
+
+
+def test_scope_exclusions_preserve_hard_limits_and_week_boundaries():
+    p = tiny(n_teachers=2, n_groups=2)
+    p.policy.teacher_min_per_day_hard = True
+    add_item(p, "short", teaching_weeks=12)
+    add_item(p, "long")
+    add_item(p, "other", teacher="t2", groups=["g2"], n=4)
+    rule = tl.TeacherAllowance(tl.MIN_DAY, all_teachers=True, exclude_teacher_ids=["t2"], from_week=13)
+    p.teacher_allowances = [rule]
+    schedule = solve(p).variants[0].schedule
+    assert {d["teacher_id"] for d in validate(p, schedule).departures} == {"t1"}
+    for change in (dict(exclude_teacher_ids=["t1"]), dict(from_week=14), dict(parity="odd")):
+        p.teacher_allowances = [replace(rule, **change)]
+        assert not solve(p).variants and not validate(p, schedule).ok

@@ -40,7 +40,16 @@ export function SettingsPreview({ data, saved }: { data: RunPreview; saved?: Opt
       </tr>)}</tbody>
     </table>
     {rule && <p>Преподаватель №{rule.teacher_id} · с недели {rule.from_week} разрешена одна пара</p>}
-    {values.teacher_allowances?.map((a, i) => <p key={i}>{allowanceSummary(a)}</p>)}
+    {data.scope && <p>Первая неделя {data.scope.first_parity === "odd" ? "нечётная" : "чётная"} ·
+      последняя неделя {data.scope.final_week ?? "не задана"} · закреплений {data.scope.pin_count}
+      {data.scope.reference_name && <> · эталон «{data.scope.reference_name}»</>}</p>}
+    {values.teacher_allowances?.map((a, i) => {
+      const ids = data.scope?.eligible_teacher_ids[i];
+      return <div key={i}>
+        <p>{allowanceSummary(a)}</p>
+        {ids && <details><summary>Подходящих преподавателей — {ids.length}</summary>№{ids.join(", №")}</details>}
+      </div>;
+    })}
     {!rule && !values.teacher_allowances?.length && <p>Без индивидуальных отступлений</p>}
     <h3>{profile.name}{values.preset_id && " · №" + values.preset_id}</h3>
     <p>{profileSource} · {modeName[profile.mode]} · {values.optimization ? "режим задан вручную" : "режим из профиля"}</p>

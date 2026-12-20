@@ -1,6 +1,6 @@
 """Пределы обязательных правил преподавателя на участках неизменной нагрузки."""
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
@@ -36,7 +36,12 @@ class TeacherAllowance:
     per_day: int | None = None
     per_week: int | None = None
 
-    def targets(self, p: "Problem", teacher: str) -> bool:
+    all_teachers: bool = False
+    group_id: str | None = None
+    course: int | None = None
+    exclude_teacher_ids: list[str] = field(default_factory=list, hash=False)
+
+    def selects(self, p: "Problem", teacher: str) -> bool:
         if self.teacher_id is not None and self.teacher_id != teacher:
             return False
         return any(
@@ -48,8 +53,21 @@ class TeacherAllowance:
                     and disc.department == self.department
                 )
             )
+            and (self.group_id is None or self.group_id in p.item_groups(it))
+            and (self.course is None or any(p.group_by_id[g].course == self.course for g in p.item_groups(it)))
             for it in p.items
         )
+
+    def targets(self, p: "Problem", teacher: str) -> bool:
+        return teacher not in self.exclude_teacher_ids and self.selects(p, teacher)
+
+    def eligible(self, p: "Problem", teacher: str) -> bool:
+        if p.teacher_by_id[teacher].forbid_allowances or not self.targets(p, teacher):
+            return False
+        if self.rule in GAP_RULES:
+            return True
+        days = [self.day] if self.day is not None or self.rule in WEEKLY else p.grid.days
+        return any((baseline(p, teacher, self.rule, day) or 0) > (1 if self.rule in LOWER else 0) for day in days)
 
     def applies(self, p: "Problem", number: int, day: int | None) -> bool:
         return (
@@ -81,7 +99,19 @@ def allowance_error(p: "Problem") -> str | None:
     from .constraints import CONSTRAINTS
 
     for a in p.teacher_allowances:
+        if a.all_teachers and (a.teacher_id or a.department or a.group_id or a.course is not None):
+            return "Для всех преподавателей не задавайте дополнительные фильтры"
+        if a.teacher_id and a.exclude_teacher_ids:
+            return "Исключения допустимы только при массовом выборе"
+        if a.group_id is not None and a.course is not None:
+            return "Выберите группу или курс"
+        if len(set(a.exclude_teacher_ids)) != len(a.exclude_teacher_ids) or any(
+            key not in p.teacher_by_id or not a.selects(p, key) for key in a.exclude_teacher_ids
+        ):
+            return "Исключения должны быть уникальными и относиться к выбранной нагрузке"
         if a.rule in GAP_RULES:
+            if a.all_teachers or a.group_id or a.course is not None or a.exclude_teacher_ids:
+                return "Для окон укажите одного преподавателя"
             teacher = p.teacher_by_id.get(a.teacher_id or "")
             if not teacher or a.department or a.day is not None or not a.targets(p, teacher.id):
                 return "Для окон укажите одного преподавателя с нагрузкой без фильтра кафедры или дня"
@@ -102,8 +132,8 @@ def allowance_error(p: "Problem") -> str | None:
                 return "Укажите пределы окна в минутах, за день и за неделю"
         elif a.rule not in (*DAILY, *WEEKLY) or not 1 <= a.deviation <= CONSTRAINTS[a.rule].max_deviation:
             return "Недопустимое правило или величина отступления"
-        if not (a.teacher_id or a.department):
-            return "Укажите преподавателя или кафедру"
+        if not (a.teacher_id or a.department or a.group_id or a.course is not None or a.all_teachers):
+            return "Укажите преподавателя, кафедру, группу, курс или всех преподавателей"
         if a.day is not None and (a.rule in WEEKLY or a.day not in p.grid.days):
             return "День допустим только для дневного правила в сетке семестра"
         end = p.semester.final_week
@@ -117,20 +147,9 @@ def allowance_error(p: "Problem") -> str | None:
             return "В периоде нет недели выбранной чётности"
         if a.rule in GAP_RULES:
             continue
-        matched = False
-        for t in p.teachers:
-            if not a.targets(p, t.id):
-                continue
-            if t.forbid_allowances:
-                if a.teacher_id:
-                    return f"{t.name}: установлен личный запрет на отступления"
-                continue
-            days = [a.day] if a.day is not None or a.rule in WEEKLY else p.grid.days
-            for day in days:
-                value = baseline(p, t.id, a.rule, day)
-                if value and (a.rule not in LOWER or value > 1):
-                    matched = True
-        if not matched:
+        if a.teacher_id and (teacher := p.teacher_by_id.get(a.teacher_id)) and teacher.forbid_allowances:
+            return f"{teacher.name}: установлен личный запрет на отступления"
+        if not any(a.eligible(p, t.id) for t in p.teachers):
             return "В выбранной нагрузке нет подходящего обязательного правила без личного запрета"
     return None
 

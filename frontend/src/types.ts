@@ -139,6 +139,10 @@ export interface TeacherRules {
 }
 
 export interface TeacherAllowance {
+  all_teachers?: boolean;
+  group_id?: string;
+  course?: number;
+  exclude_teacher_ids?: string[];
   rule: "teacher_min_day" | "teacher_max_day" | "teacher_max_consec" | "teacher_min_visits" | "teacher_max_visits" | "teacher_gap_draft" | "teacher_gap_extension";
   minutes?: number;
   per_day?: number;
@@ -234,6 +238,14 @@ interface ProfilePreview {
 }
 
 export interface RunPreview {
+  scope: {
+    groups: {id:string; name:string; course:number}[];
+    eligible_teacher_ids: string[][];
+    first_parity: Week;
+    final_week: number | null;
+    pin_count: number;
+    reference_name: string | null;
+  } | null;
   effective: Scenario["options"] & { workers: number };
   requested_workers: number | null;
   supplied: string[];

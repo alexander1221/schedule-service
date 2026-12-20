@@ -60,9 +60,11 @@ function mockApi(opts: { gapCheck?: boolean; me401?: boolean; draft?: boolean; r
     if (p === "/semesters/1/runs/preview") {
       const builtin = {name: "Базовый", mode: "weighted", weights: {teacher_gaps: 10}, pref_cost: {}, lex_levels: []};
       return json(200, {
+        scope: {groups:[{id:"42", name:"Кино", course:2}], first_parity:"odd", final_week:17,
+          pin_count:3, reference_name:body.reference_variant_id ? "Осень" : null, eligible_teacher_ids:[["16"]]},
         base_mode: "lex", base_levels: [["teacher_gaps"]], slot_criteria: ["teacher_gaps","group_pref"],
         effective_levels: body.optimization?.lex_levels ?? [["teacher_gaps"]],
-        effective: {...scenario.options, optimization: body.optimization, weight_overrides: body.weight_overrides, workers: 2, preset_id: 3}, requested_workers: 8,
+        effective: {...scenario.options, teacher_allowances: body.teacher_allowances, optimization: body.optimization, weight_overrides: body.weight_overrides, workers: 2, preset_id: 3}, requested_workers: 8,
         base_weights: {teacher_gaps: 91}, supplied: ["workers"], builtin, profile: {...builtin, name: "Осенний", mode: body.optimization?.mode ?? "lex",
           weights: {teacher_gaps: body.weight_overrides?.teacher_gaps ?? 91}, lex_levels: [["teacher_gaps"]]},
         labels: {teacher_gaps: "Окна преподавателей",group_pref:"Предпочтения групп"}, preset_weights: ["teacher_gaps"],
@@ -724,4 +726,40 @@ test("порядок уровней сохраняется в копии, сбр
   fireEvent.click(screen.getByText("Сохранить изменения"));
   await waitFor(() => expect(calls.find(c => c.method === "PATCH")?.body).toMatchObject({options: {optimization: null}}));
   expect(calls.some(c => c.url.endsWith("/runs"))).toBe(false);
+});
+
+test("массовое отступление с исключением, смена группы и проверка области", async () => {
+  const calls = mockApi();
+  render(<App />);
+  await lesson();
+  fireEvent.click(screen.getByText("Расширенные настройки расчёта"));
+  fireEvent.click(screen.getByText("Добавить отступление"));
+  await screen.findByText("Иванова · №15");
+  const controls = within(screen.getByRole("group", {name: "Отступление 1"}));
+  const change = (label: string, value: string) => fireEvent.change(controls.getByLabelText(label), {target:{value}});
+  fireEvent.click(controls.getByText("Загрузить группы и курсы"));
+  await controls.findByLabelText("Группа или курс");
+  change("Группа или курс", "group:42");
+  change("Исключить преподавателя", "15");
+  fireEvent.click(controls.getByText("Вернуть Иванова №15"));
+  change("Группа или курс", "course:2");
+  change("Исключить преподавателя", "15");
+  change("Первая неделя", "13");
+  fireEvent.click(screen.getByText("Проверить настройки"));
+  expect(await screen.findByText("Подходящих преподавателей — 1")).toBeTruthy();
+  expect(screen.getByText(/закреплений 3/)).toBeTruthy();
+  expect(screen.getByText(/Курс 2 · Кроме №15/)).toBeTruthy();
+  expect(calls.at(-1)?.body).toMatchObject({teacher_allowances:[{course:2,exclude_teacher_ids:["15"],from_week:13}]});
+  fireEvent.click(controls.getByLabelText("Все преподаватели семестра"));
+  expect(controls.queryByLabelText("Группа или курс")).toBeNull();
+  expect(screen.queryByText("Подходящих преподавателей — 1")).toBeNull();
+  fireEvent.click(screen.getByText("Проверить настройки"));
+  await screen.findByText(/Все преподаватели · Кроме №15/);
+  const last = calls.at(-1)?.body as {teacher_allowances: object[]};
+  expect(last.teacher_allowances[0]).toMatchObject({all_teachers:true,exclude_teacher_ids:["15"]});
+  expect(last.teacher_allowances[0]).not.toHaveProperty("course");
+  change("Правило","teacher_gap_draft");
+  expect(controls.queryByLabelText("Все преподаватели семестра")).toBeNull();
+  expect(controls.getByLabelText("Преподаватель")).toBeTruthy();
+  expect(calls.every(c => c.method !== "POST" || c.url.endsWith("/preview"))).toBe(true);
 });
