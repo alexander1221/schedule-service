@@ -1337,3 +1337,89 @@ def test_lex_inherits_preset_levels(api, synthetic):
     updated = jpatch(api, path, {"options": {"optimization": {"mode": "weighted"}}}).json()
     assert updated["options"]["optimization"] == {"mode": "weighted"}
     assert updated["options"]["weight_overrides"] == {"changes": 0}
+
+
+@pytest.mark.django_db(transaction=True)
+def test_scope_interfaces(api, dispatcher, local_transport, monkeypatch, capsys):
+    import json
+
+    from mcp_server.client import ApiClient, ApiError
+    from mcp_server.service_cli import main
+    from mcp_server.tools import make_tools
+    from scheduler.domain import Pin, Week
+    from tests.helpers import add_item, tiny
+    from timetable.services.problem import import_problem
+
+    p = tiny(n_teachers=2, n_groups=2)
+    p.policy.teacher_min_per_day_hard = True
+    add_item(p, "short", teaching_weeks=12)
+    add_item(p, "long")
+    add_item(p, "other", teacher="t2", groups=["g2"], n=4)
+    p.pins = [Pin("long", Week.BOTH, "1-1")]
+    sem, ids = import_problem(p, "Область")
+    one, two = str(ids.teachers["t1"]), str(ids.teachers["t2"])
+    group = str(ids.groups["g1"])
+    base = f"{API}/semesters/{sem.pk}"
+    rule = {"rule": "teacher_min_day", "course": 1, "exclude_teacher_ids": [two], "from_week": 13}
+    opts = {"teacher_allowances": [rule]}
+    _, token = ApiToken.issue(dispatcher, "Область")
+    tools = {t.name: t.fn for t in make_tools(ApiClient(local_transport, token))}
+    monkeypatch.setenv("RASPISANIE_TOKEN", token)
+    flags = ["--server", local_transport, "--json", "preview", str(sem.pk), "--teacher-allowances"]
+    expected = jpost(api, base + "/runs/preview", opts).json()
+    assert expected["scope"]["eligible_teacher_ids"] == [[one]]
+    assert expected["scope"]["pin_count"] == 1
+    assert {g["id"] for g in expected["scope"]["groups"]} == {group, str(ids.groups["g2"])}
+    assert json.loads(tools["preview_calculation"](sem.pk, opts)) == expected
+    capsys.readouterr()
+    assert main([*flags, json.dumps([rule])]) == 0
+    assert json.loads(capsys.readouterr().out) == expected
+    for patch in (
+        {"teacher_id": one},
+        {"group_id": group},
+        {"all_teachers": True},
+        {"exclude_teacher_ids": [two, two]},
+        {"exclude_teacher_ids": [one, two]},
+        {"exclude_teacher_ids": ["999999"]},
+        {"course": 0},
+        {"course": 7},
+    ):
+        bad = [{**rule, **patch}]
+        assert jpost(api, base + "/runs", {"teacher_allowances": bad}).status_code in (400, 422)
+        assert main([*flags, json.dumps(bad)]) == 1
+        with pytest.raises(ApiError):
+            tools["preview_calculation"](sem.pk, {"teacher_allowances": bad})
+    assert not sem.runs.exists()
+    tools["create_scenario"](sem.pk, "Курс", options={**opts, "variants": 1, "workers": 1, "time_limit_s": 10})
+    original = sem.scenarios.get()
+    copy = jpost(
+        api,
+        base + "/scenarios",
+        {
+            "parent_id": original.pk,
+            "name": "Группа",
+            "options": {"teacher_allowances": [{"rule": "teacher_min_day", "group_id": group, "from_week": 13}]},
+        },
+    ).json()
+    tools["run_scenario"](copy["id"])
+    run = sem.runs.get()
+    assert run.teacher_allowances[0]["group_id"] == group
+    call_command("solve_worker", "--once")
+    variant = run.variants.get()
+    assert {d["teacher_id"] for d in variant.params["departures"]} == {one}
+    preview = jpost(api, base + "/runs/preview", {**opts, "reference_variant_id": variant.pk}).json()
+    assert preview["scope"]["reference_name"] == variant.name
+    assert preview["scope"]["pin_count"] == 1
+    original.refresh_from_db()
+    assert original.options["teacher_allowances"][0]["exclude_teacher_ids"] == [two]
+    assert sem.runs.count() == 1
+
+
+def test_scope_preview_respects_read_permissions(synthetic):
+    from django.contrib.auth.models import Permission
+
+    user = User.objects.create_user("run-only@example.com", "pass", is_staff=True)
+    user.user_permissions.set(Permission.objects.filter(codename__in=["add_solverun", "view_solverun"]))
+    client = Client()
+    client.force_login(user)
+    assert jpost(client, f"{API}/semesters/{synthetic[0].pk}/runs/preview").json()["scope"] is None

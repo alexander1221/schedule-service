@@ -28,6 +28,7 @@ export function Calculation({ semester, selected, run, onRun, fail }: Props) {
   const [optimization, setOptimization] = useState<Optimization | null>(null);
   const [slotCriteria, setSlotCriteria] = useState<string[]>([]);
   const [weights, setWeights] = useState<Record<string, number>>({});
+  const [groups, setGroups] = useState<NonNullable<RunPreview["scope"]>["groups"] | null>(null);
   const [criteria, setCriteria] = useState<Record<string, string>>({});
   const [baseWeights, setBaseWeights] = useState<Record<string, number>>({});
   const generation = useRef(0);
@@ -155,6 +156,7 @@ export function Calculation({ semester, selected, run, onRun, fail }: Props) {
           void manage(async () => {
             const result = await api.preview(semester, values);
             if (version === generation.current) {
+              if (result.scope) setGroups(result.scope.groups);
               setCriteria(result.labels);
               setSlotCriteria(result.slot_criteria);
               setBaseWeights(result.base_weights);
@@ -227,7 +229,12 @@ export function Calculation({ semester, selected, run, onRun, fail }: Props) {
           <label>С недели <input name="week" type="number" min={3} defaultValue={settings?.visit_allowance?.from_week ?? 13} required /></label>
           <small>Только для общего обязательного минимума. Личные правила и запреты сохраняются.</small>
         </>}
-        {!allow && <TeacherLimits rules={limits} teachers={teachers}
+        {!allow && <TeacherLimits rules={limits} teachers={teachers} groups={groups}
+          loadGroups={() => void manage(async () => {
+            const {scope} = await api.preview(semester, {});
+            if (!scope) throw new Error("Недостаточно прав для просмотра групп и курсов");
+            setGroups(scope.groups);
+          })}
           loadTeachers={() => api.teachers(semester).then(setTeachers).catch(fail)}
           update={items => { setLimits(items); changed(); }} />}
         {!current && !limits.some(a => isGapRule(a.rule)) && <button disabled={pending}>{allow || limits.length ? "Запустить с уступкой" : "Запустить строгий расчёт"}</button>}

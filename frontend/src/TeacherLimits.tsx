@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { api } from "./api";
-import type { TeacherAllowance, TeacherRules } from "./types";
+import { TeacherScope } from "./TeacherScope";
+import type { RunPreview, TeacherAllowance, TeacherRules } from "./types";
 
 export const ruleNames = {
   teacher_min_day: "Минимум пар на площадке",
@@ -94,7 +95,9 @@ export function RuleLookup({semester}: {semester: number}) {
 }
 
 export function allowanceSummary(a: TeacherAllowance) {
-  const who = [a.teacher_id && "№" + a.teacher_id, a.department].filter(Boolean).join(" · ");
+  const who = [a.all_teachers && "Все преподаватели", a.teacher_id && "№" + a.teacher_id, a.department,
+    a.group_id && "Группа №" + a.group_id, a.course && "Курс " + a.course,
+    a.exclude_teacher_ids?.length && "Кроме №" + a.exclude_teacher_ids.join(", №")].filter(Boolean).join(" · ");
   const day = a.day ? " · " + days[a.day] : "";
   const limit = isGapRule(a.rule)
     ? `${a.minutes} мин · ${a.per_day} за день · ${a.per_week} за неделю`
@@ -103,31 +106,36 @@ export function allowanceSummary(a: TeacherAllowance) {
 }
 
 type Props = {
+  groups: NonNullable<RunPreview["scope"]>["groups"] | null;
+  loadGroups: () => void;
   rules: TeacherAllowance[];
   teachers: { id: number; name: string }[];
   update: (rules: TeacherAllowance[]) => void;
   loadTeachers: () => void;
 };
 
-export function TeacherLimits({rules, teachers, update, loadTeachers}: Props) {
+export function TeacherLimits({rules, teachers, update, loadTeachers, groups, loadGroups}: Props) {
   function change(index: number, patch: Partial<TeacherAllowance>) {
     update(rules.map((a, i) => i === index ? {...a, ...patch} : a));
   }
   return <section className="teacher-limits">
     {rules.map((a, i) => <fieldset key={i}>
       <legend>Отступление {i + 1}</legend>
-      <label>Преподаватель
-        <select value={a.teacher_id ?? ""} required={!a.department?.trim()} onChange={e => change(i, {teacher_id: e.target.value || null})}>
-          <option value="">{isGapRule(a.rule) ? "Выберите преподавателя" : "По кафедре"}</option>
+      {!a.all_teachers && <label>Преподаватель
+        <select value={a.teacher_id ?? ""} required={!a.department?.trim() && !a.group_id && !a.course}
+          onChange={e => change(i, {teacher_id: e.target.value || null, exclude_teacher_ids:undefined})}>
+          <option value="">{isGapRule(a.rule) ? "Выберите преподавателя" : "По фильтрам нагрузки"}</option>
           {teachers.map(t => <option key={t.id} value={t.id}>{t.name} · №{t.id}</option>)}
           {a.teacher_id && !teachers.some(t => String(t.id) === a.teacher_id) && <option value={a.teacher_id}>№{a.teacher_id}</option>}
         </select>
-      </label>
-      {!isGapRule(a.rule) && <label>Кафедра <input placeholder="Точное название" maxLength={150} value={a.department ?? ""} onChange={e => change(i,{department:e.target.value || null})} /></label>}
+      </label>}
+      {!isGapRule(a.rule) && <TeacherScope rule={a} teachers={teachers} groups={groups}
+        loadGroups={loadGroups} change={patch => change(i, patch)} />}
       <label>Правило <select value={a.rule} onChange={e => {
         const rule = e.target.value as TeacherAllowance["rule"];
         if (isGapRule(rule)) {
-          change(i, {rule, day:null, department:null, deviation:1, minutes:undefined, per_day:undefined, per_week:undefined});
+          change(i, {rule, day:null, department:null, all_teachers:undefined, group_id:undefined, course:undefined,
+            exclude_teacher_ids:undefined, deviation:1, minutes:undefined, per_day:undefined, per_week:undefined});
         } else {
           change(i, {rule, day:weekly(rule) ? null : a.day, deviation:minimum(rule) ? 1 : a.deviation,
             minutes:undefined, per_day:undefined, per_week:undefined});
@@ -156,7 +164,7 @@ export function TeacherLimits({rules, teachers, update, loadTeachers}: Props) {
       <label>Последняя неделя <input type="number" min={a.from_week} value={a.to_week ?? ""} placeholder="До конца" onChange={e => change(i,{to_week:e.target.value ? Number(e.target.value) : null})} /></label>
       <button type="button" onClick={() => update(rules.filter((_, n) => n !== i))}>Удалить отступление</button>
     </fieldset>)}
-    {rules.some(a => !isGapRule(a.rule)) && <p>Выберите преподавателя или укажите кафедру по нагрузке семестра. Два поля вместе уточняют выбор. Личный запрет сохраняется.</p>}
+    {rules.some(a => !isGapRule(a.rule)) && <p>Фильтры выбирают преподавателей по одной и той же записи нагрузки. Отступление действует на всю нагрузку выбранного преподавателя. Личный запрет сохраняется.</p>}
     <button type="button" disabled={rules.length >= 100} onClick={() => {
       if (!teachers.length) loadTeachers();
       update([...rules, {rule:"teacher_min_day", teacher_id:null, department:null, day:null, parity:"both", from_week:1, to_week:null, deviation:1}]);

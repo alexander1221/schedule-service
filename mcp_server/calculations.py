@@ -70,6 +70,14 @@ def run_parameters(run: dict[str, Any]) -> list[str]:
         scope = ", ".join(
             filter(None, [f"преподаватель №{a['teacher_id']}" if a.get("teacher_id") else "", a.get("department")])
         )
+        if a.get("all_teachers"):
+            scope = "Все преподаватели"
+        if a.get("group_id"):
+            scope = (scope + f", группа №{a['group_id']}").lstrip(", ")
+        if a.get("course"):
+            scope = (scope + f", курс {a['course']}").lstrip(", ")
+        if excluded := a.get("exclude_teacher_ids"):
+            scope += ", кроме №" + ", №".join(excluded)
         kind = "расширение пределов" if a["rule"] == "teacher_gap_extension" else "окна без согласия"
         limit = (
             f"{kind}, только черновик · {a['minutes']} мин · {a['per_day']} за день · {a['per_week']} за неделю"

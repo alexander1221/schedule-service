@@ -82,7 +82,10 @@ def main(argv: list[str] | None = None) -> int:
         command.add_argument("--mode", choices=["profile", "weighted", "lex"], help="profile сбрасывает ручной режим")
         command.add_argument("--levels", help="Уровни для --mode lex, JSON-массив списков критериев")
         command.add_argument("--weights", help="Ручные веса в JSON, {} для сброса")
-        command.add_argument("--teacher-allowances", help="Список правил преподавателей в JSON")
+        command.add_argument(
+            "--teacher-allowances",
+            help="Правила в JSON (teacher_id, department, group_id, course, all_teachers, exclude_teacher_ids)",
+        )
         for flag in (
             "teacher",
             "from-week",

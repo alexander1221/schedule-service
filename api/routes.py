@@ -750,10 +750,10 @@ def _merge_options(base: dict[str, Any], changes: s.RunIn) -> dict[str, Any]:
 
 
 def _prepare(
-    sem: m.Semester, options: dict[str, Any]
+    sem: m.Semester, options: dict[str, Any], *, include_scope: bool = False
 ) -> tuple[dict[str, Any], m.WeightPreset | None, m.ScheduleVariant | None]:
     try:
-        return scenarios.prepare(sem, options)
+        return scenarios.prepare(sem, options, include_scope=include_scope)
     except ValueError as exc:
         raise HttpError(400, str(exc)) from exc
 
@@ -762,7 +762,19 @@ def _prepare(
 def run_preview(request: HttpRequest, sem_id: int, body: s.RunIn) -> s.RunPreview:
     require(request, "timetable.add_solverun", "timetable.view_solverun")
     sem = get_object_or_404(m.Semester, pk=sem_id)
-    snapshot, preset, _ = _prepare(sem, body.model_dump())
+    can_view_scope = request.user.has_perms(
+        [
+            "timetable.view_teacher",
+            "timetable.view_group",
+            "timetable.view_course",
+            "timetable.view_pin",
+            "timetable.view_semester",
+            "timetable.view_workloaditem",
+            "timetable.view_teacheravailability",
+            "timetable.view_schedulevariant",
+        ]
+    )
+    snapshot, preset, _ = _prepare(sem, body.model_dump(), include_scope=can_view_scope)
     effective = body.model_copy(
         update={
             "workers": effective_workers(body.workers),
@@ -771,6 +783,7 @@ def run_preview(request: HttpRequest, sem_id: int, body: s.RunIn) -> s.RunPrevie
         }
     )
     return s.RunPreview(
+        scope=snapshot.get("scope"),
         effective=effective,
         requested_workers=body.workers,
         supplied=sorted(k for k in body.model_fields_set if getattr(body, k) is not None),

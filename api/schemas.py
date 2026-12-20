@@ -128,6 +128,12 @@ class TeacherAllowanceIn(Schema, extra="forbid"):
         "teacher_min_day", "teacher_max_day", "teacher_max_consec", "teacher_min_visits", "teacher_max_visits"
     ]
     teacher_id: str | None = Field(None, pattern=r"^[1-9][0-9]*$")
+    all_teachers: bool = Field(False, strict=True, exclude_if=lambda value: not value)
+    group_id: str | None = Field(None, pattern=r"^[1-9][0-9]*$", exclude_if=lambda value: value is None)
+    course: int | None = Field(None, ge=1, le=6, strict=True, exclude_if=lambda value: value is None)
+    exclude_teacher_ids: list[Annotated[str, Field(pattern=r"^[1-9][0-9]*$")]] = Field(
+        default_factory=list, exclude_if=lambda value: not value
+    )
     department: str | None = Field(None, max_length=150, pattern=r"\S")
     day: int | None = Field(None, ge=1, le=6, strict=True)
     parity: WeekIn = "both"
@@ -202,7 +208,23 @@ class ProfilePreview(Schema):
     lex_levels: list[list[str]]
 
 
+class ScopeGroup(Schema):
+    id: str
+    name: str
+    course: int
+
+
+class ScopePreview(Schema):
+    groups: list[ScopeGroup]
+    eligible_teacher_ids: list[list[str]]
+    first_parity: WeekIn
+    final_week: int | None
+    pin_count: int
+    reference_name: str | None
+
+
 class RunPreview(Schema):
+    scope: ScopePreview | None
     effective: RunIn
     requested_workers: int | None
     supplied: list[str]
