@@ -28,7 +28,15 @@ def _options(args: argparse.Namespace) -> dict[str, Any]:
     weights = json.loads(args.weights) if args.weights is not None else None
     if args.weights is not None and not isinstance(weights, dict):
         raise ApiError("Укажите веса объектом JSON")
+    optimization = None
+    if args.mode in ("weighted", "lex"):
+        optimization = {"mode": args.mode}
+    if args.levels is not None:
+        if args.mode != "lex":
+            raise ApiError("--levels требует --mode lex")
+        optimization = {"mode": "lex", "lex_levels": json.loads(args.levels)}
     return dict(
+        optimization=optimization,
         weight_overrides=weights,
         teacher_allowances=rules,
         reference_variant_id=args.reference,
@@ -71,6 +79,8 @@ def main(argv: list[str] | None = None) -> int:
     for action in ("scenario-show", "scenario-run"):
         commands.add_parser(action).add_argument("id", type=int)
     for command in (start, create, edit, preview):
+        command.add_argument("--mode", choices=["profile", "weighted", "lex"], help="profile сбрасывает ручной режим")
+        command.add_argument("--levels", help="Уровни для --mode lex, JSON-массив списков критериев")
         command.add_argument("--weights", help="Ручные веса в JSON, {} для сброса")
         command.add_argument("--teacher-allowances", help="Список правил преподавателей в JSON")
         for flag in (
@@ -146,6 +156,7 @@ def main(argv: list[str] | None = None) -> int:
             else:
                 options = {k: v for k, v in _options(args).items() if v is not None}
                 for reset, key in (
+                    (args.mode == "profile", "optimization"),
                     (args.new, "reference_variant_id"),
                     (args.default_preset, "preset_id"),
                     (args.default_workers, "workers"),

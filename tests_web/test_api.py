@@ -1215,3 +1215,125 @@ def test_legacy_scenario_weights(api, synthetic):
     assert legacy.revision == 1 and "weight_overrides" not in legacy.options
     assert jpost(api, path + "/runs").status_code == 201
     assert sem.runs.get().input_snapshot["profile"] == jpost(api, base + "/runs/preview").json()["profile"]
+
+
+@pytest.mark.parametrize(
+    "optimization",
+    [
+        {"mode": "other"},
+        {"mode": "weighted", "lex_levels": [["group_pref"]]},
+        *(
+            {"mode": "lex", "lex_levels": levels}
+            for levels in (
+                [],
+                [[]],
+                [["unknown"]],
+                [["room_ref"]],
+                [["group_pref", "group_pref"]],
+                [["group_pref"], ["group_pref"]],
+            )
+        ),
+    ],
+)
+def test_bad_optimization(api, synthetic, optimization):
+    sem = synthetic[0]
+    base = f"{API}/semesters/{sem.pk}"
+    options = {"optimization": optimization}
+    for path in ("/runs", "/runs/preview"):
+        assert jpost(api, base + path, options).status_code == 422
+    assert jpost(api, base + "/scenarios", {"name": "Ошибка", "options": options}).status_code == 422
+    assert not sem.scenarios.exists() and not sem.runs.exists()
+
+
+@pytest.mark.django_db(transaction=True)
+def test_optimization_interfaces(api, dispatcher, local_transport, monkeypatch, capsys):
+    import json
+
+    from mcp_server.client import ApiClient, ApiError
+    from mcp_server.service_cli import main
+    from mcp_server.tools import make_tools
+    from tests.helpers import add_item, tiny
+    from timetable.services.problem import import_problem
+
+    p = tiny()
+    add_item(p, "lesson")
+    p.teachers[0].prefs["1-1"] = 2
+    p.courses[0].prefs["1-2"] = 2
+    sem, _ = import_problem(p, "Приоритеты")
+    preset = m.WeightPreset.objects.create(
+        name="Сумма", mode="weighted", weights={"teacher_pref": 100, "group_pref": 1}
+    )
+    base = f"{API}/semesters/{sem.pk}"
+    _, token = ApiToken.issue(dispatcher, "Приоритеты")
+    tools = {t.name: t.fn for t in make_tools(ApiClient(local_transport, token))}
+    monkeypatch.setenv("RASPISANIE_TOKEN", token)
+    flags = ["--server", local_transport, "--json"]
+    levels = [["group_pref"], ["teacher_pref"]]
+    optimization = {"mode": "lex", "lex_levels": levels}
+    options = {"optimization": optimization, "preset_id": preset.pk}
+    preview = jpost(api, base + "/runs/preview", options).json()
+    assert preview["base_mode"] == "weighted" and preview["profile"]["mode"] == "lex"
+    assert preview["effective_levels"][0] == ["group_pref"]
+    assert "teacher_gaps" in preview["effective_levels"][1]
+    assert {key for level in preview["effective_levels"] for key in level} == set(preview["slot_criteria"])
+    assert "room_pref" not in preview["slot_criteria"]
+    assert json.loads(tools["preview_calculation"](sem.pk, options)) == preview
+    capsys.readouterr()
+    args = [*flags, "preview", str(sem.pk), "--preset-id", str(preset.pk), "--mode", "lex", "--levels"]
+    assert main([*args, json.dumps(levels)]) == 0
+    assert json.loads(capsys.readouterr().out) == preview
+    assert main([*args, "[[]]"]) == 1
+    with pytest.raises(ApiError):
+        tools["preview_calculation"](sem.pk, {"optimization": {"mode": "lex", "lex_levels": [[]]}})
+    tools["create_scenario"](sem.pk, "Агент", options={**options, "workers": 1, "variants": 1, "time_limit_s": 10})
+    original = sem.scenarios.get()
+    copy = jpost(api, base + "/scenarios", {"parent_id": original.pk, "name": "Копия"}).json()
+    assert copy["options"]["optimization"] == optimization and not sem.runs.exists()
+    path = f"{API}/scenarios/{copy['id']}"
+    assert (
+        jpatch(api, path, {"options": {"optimization": {"mode": "weighted", "lex_levels": levels}}}).status_code == 422
+    )
+    tools["run_scenario"](copy["id"])
+    queued = sem.runs.get()
+    assert queued.input_snapshot["profile"] == preview["profile"] and queued.scenario_revision == 1
+    assert main([*flags, "scenario-edit", str(copy["id"]), "--mode", "profile"]) == 0
+    assert api.get(path).json()["options"]["optimization"] is None
+    preset.refresh_from_db()
+    assert preset.mode == "weighted" and not preset.lex_levels
+    preset.mode = "lex"
+    preset.lex_levels = [["teacher_pref"], ["group_pref"]]
+    preset.save()
+    call_command("solve_worker", "--once")
+    assert queued.variants.get().assignments.get().pair == 2
+    direct = {
+        "preset_id": preset.pk,
+        "optimization": {"mode": "weighted"},
+        "workers": 1,
+        "time_limit_s": 10,
+        "variants": 1,
+    }
+    expected = jpost(api, base + "/runs/preview", direct).json()
+    assert expected["base_mode"] == "lex" and len(expected["effective_levels"]) == 1
+    assert jpost(api, base + "/runs", direct).status_code == 201
+    run = sem.runs.get(scenario=None)
+    assert run.input_snapshot["profile"] == expected["profile"]
+    call_command("solve_worker", "--once")
+    assert run.variants.get().assignments.get().pair == 1
+    original.refresh_from_db()
+    assert original.options["optimization"] == optimization
+
+
+def test_lex_inherits_preset_levels(api, synthetic):
+    preset = m.WeightPreset.objects.create(name="Уровни", mode="weighted", lex_levels=[["changes"], ["group_pref"]])
+    base = f"{API}/semesters/{synthetic[0].pk}"
+    opts = {"preset_id": preset.pk, "optimization": {"mode": "lex"}, "weight_overrides": {"changes": 0}}
+    result = jpost(api, base + "/runs/preview", opts).json()
+    assert result["profile"]["lex_levels"] == preset.lex_levels
+    assert result["effective_levels"][0] == ["changes"]
+    assert result["profile"]["weights"]["changes"] == 0
+    assert result["base_mode"] == "weighted"
+    item = jpost(api, base + "/scenarios", {"name": "Приоритет", "options": opts}).json()
+    path = f"{API}/scenarios/{item['id']}"
+    updated = jpatch(api, path, {"options": {"optimization": {"mode": "weighted"}}}).json()
+    assert updated["options"]["optimization"] == {"mode": "weighted"}
+    assert updated["options"]["weight_overrides"] == {"changes": 0}

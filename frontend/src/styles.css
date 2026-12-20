@@ -144,3 +144,8 @@ button[aria-pressed="true"] { background: var(--accent); color: var(--accent-tex
 .teacher-limits legend { font-weight: 600; padding: 0 .4rem; }
 .teacher-limits label { display: grid; gap: .3rem; max-width: 100%; }
 .teacher-limits p { font-size: .9rem; }
+.priorities[open] { width: 100%; }
+.priorities summary { margin-bottom: .5rem; }
+.priorities fieldset { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; min-width: 0; border: 1px solid var(--line); border-radius: .5rem; margin: .75rem 0; }
+.priorities legend { font-weight: 600; padding: 0 .4rem; }
+.priorities button { white-space: normal; }

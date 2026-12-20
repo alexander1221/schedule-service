@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { SettingsPreview } from "./SettingsPreview";
-import type { RunPreview } from "./types";
+import { Priorities } from "./Priorities";
+import type { Optimization, RunPreview } from "./types";
 import { api } from "./api";
 import { TeacherLimits, RuleLookup, allowanceSummary, departureNames, isGapRule } from "./TeacherLimits";
 import type { TeacherAllowance, Run, Scenario, ScenarioHistory } from "./types";
@@ -24,6 +25,8 @@ export function Calculation({ semester, selected, run, onRun, fail }: Props) {
   const [formVersion, setFormVersion] = useState(0);
   const settings = current?.options;
   const [preview, setPreview] = useState<RunPreview | null>(null);
+  const [optimization, setOptimization] = useState<Optimization | null>(null);
+  const [slotCriteria, setSlotCriteria] = useState<string[]>([]);
   const [weights, setWeights] = useState<Record<string, number>>({});
   const [criteria, setCriteria] = useState<Record<string, string>>({});
   const [baseWeights, setBaseWeights] = useState<Record<string, number>>({});
@@ -69,6 +72,7 @@ export function Calculation({ semester, selected, run, onRun, fail }: Props) {
     setLimits(item?.options.teacher_allowances ?? []);
     setAllow(Boolean(item?.options.visit_allowance));
     setBaseWeights({});
+    setOptimization(item?.options.optimization ?? null);
     setWeights(item?.options.weight_overrides ?? {});
     setCurrent(item);
     setDirty(false);
@@ -133,6 +137,7 @@ export function Calculation({ semester, selected, run, onRun, fail }: Props) {
         const action = (event.nativeEvent as SubmitEvent).submitter?.getAttribute("value");
         const values = {
           ...options,
+          ...((optimization || settings?.optimization) && {optimization}),
           ...((Object.keys(weights).length || Object.keys(settings?.weight_overrides ?? {}).length)
             ? { weight_overrides: weights } : {}),
           ...((current || limits.length > 0) && {teacher_allowances: limits.map(a => ({...a, department:a.department?.trim() || null}))}),
@@ -151,6 +156,7 @@ export function Calculation({ semester, selected, run, onRun, fail }: Props) {
             const result = await api.preview(semester, values);
             if (version === generation.current) {
               setCriteria(result.labels);
+              setSlotCriteria(result.slot_criteria);
               setBaseWeights(result.base_weights);
               setPreview(result);
             }
@@ -184,6 +190,8 @@ export function Calculation({ semester, selected, run, onRun, fail }: Props) {
           <label>Минимум отличий <input type="number" name="min_diff" defaultValue={settings?.min_diff ?? ""} required={!!current} min={0} /></label>
           <label>Название <input name="name_prefix" defaultValue={settings?.name_prefix ?? ""} required={!!current} maxLength={80} /></label>
         </details>
+        <Priorities value={optimization} labels={criteria} criteria={slotCriteria} pending={pending}
+          update={next => { setOptimization(next); changed(); }} />
         <details className="manual-weights">
           <summary>Ручные веса ({Object.keys(weights).length})</summary>
           <p>Пустое поле берёт вес из профиля. Целое число от 0 до 10 000. При нуле критерий не влияет на сумму. При смене профиля ручные веса сохраняются.</p>

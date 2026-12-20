@@ -118,6 +118,10 @@ def describe(run: dict[str, Any]) -> str:
 def scenario_text(item: dict[str, Any]) -> str:
     opts = item["options"]
     lines = [f"Сценарий №{item['id']} · {item['name']} · редакция {item['revision']} · семестр {item['semester_id']}"]
+    if optimization := opts.get("optimization"):
+        lines.append("Режим — " + optimization["mode"])
+        if levels := optimization.get("lex_levels"):
+            lines.extend(f"{i}. {', '.join(level)}" for i, level in enumerate(levels, 1))
     if weights := opts.get("weight_overrides"):
         lines.append("Ручные веса — " + ", ".join(f"{key}={value}" for key, value in weights.items()))
     if item["parent_id"]:

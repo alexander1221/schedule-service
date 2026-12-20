@@ -208,6 +208,8 @@ export interface Diff {
   changes: Change[];
 }
 
+export type Optimization = { mode: "weighted" } | { mode: "lex"; lex_levels?: string[][] | null };
+
 export interface Scenario {
   id: number;
   name: string;
@@ -216,6 +218,7 @@ export interface Scenario {
   revision: number;
   source_changed: boolean;
   options: Pick<Run, "teacher_allowances" | "time_limit_s" | "visit_allowance" | "preset_id" | "reference_variant_id" | "name_prefix" | "seed" | "min_diff"> & {
+    optimization?: Optimization | null;
     weight_overrides?: Record<string, number>;
     workers: number | null;
     variants: number;
@@ -236,6 +239,10 @@ export interface RunPreview {
   supplied: string[];
   profile: ProfilePreview;
   builtin: ProfilePreview;
+  base_mode: ProfilePreview["mode"];
+  base_levels: string[][];
+  effective_levels: string[][];
+  slot_criteria: string[];
   base_weights: Record<string, number>;
   preset_weights: string[];
   preset_costs: string[];

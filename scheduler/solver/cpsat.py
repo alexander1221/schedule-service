@@ -36,7 +36,7 @@ from typing import Any
 from ortools.sat.python import cp_model
 
 from .. import teacher_limits as tl
-from ..criteria import ROOM_STAGE_CRITS, Crit, Mode, WeightProfile
+from ..criteria import Crit, WeightProfile
 from ..domain import (
     CYCLE_WEEKS,
     DAY_NAMES,
@@ -1192,15 +1192,7 @@ class _Builder:
     def run(
         self, params: SolveParams, variant: int, progress: ProgressCallback | None
     ) -> tuple[Any, cp_model.CpSolver]:
-        crits: list[Crit] = [c for c in Crit if c not in ROOM_STAGE_CRITS]
-        if self.prof.mode is Mode.LEXICOGRAPHIC:
-            levels: list[list[Crit]] = [list(lv) for lv in self.prof.lex_levels if lv]
-            in_levels = {c for lv in levels for c in lv}
-            rest = [c for c in crits if c not in in_levels]
-            if rest:
-                levels = [*levels[:-1], [*levels[-1], *rest]] if levels else [rest]
-        else:
-            levels = [crits]
+        levels = self.prof.slot_levels()
         budget = params.time_limit_s
         t_start = time.monotonic()
         st, solver = cp_model.UNKNOWN, cp_model.CpSolver()

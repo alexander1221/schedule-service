@@ -22,6 +22,7 @@ export function SettingsPreview({ data, saved }: { data: RunPreview; saved?: Opt
   ];
   const profileSource = values.preset_id === null ? "Встроенный" :
     data.supplied.includes("preset_id") ? source("preset_id") : "Профиль по умолчанию";
+  const customLevels = values.optimization?.mode === "lex" && values.optimization.lex_levels;
   const rule = values.visit_allowance;
   const weights = Object.entries(profile.weights);
   const differences = weights.filter(([key, value]) => value !== data.base_weights[key]).length;
@@ -42,11 +43,16 @@ export function SettingsPreview({ data, saved }: { data: RunPreview; saved?: Opt
     {values.teacher_allowances?.map((a, i) => <p key={i}>{allowanceSummary(a)}</p>)}
     {!rule && !values.teacher_allowances?.length && <p>Без индивидуальных отступлений</p>}
     <h3>{profile.name}{values.preset_id && " · №" + values.preset_id}</h3>
-    <p>{profileSource} · {modeName[profile.mode]}</p>
+    <p>{profileSource} · {modeName[profile.mode]} · {values.optimization ? "режим задан вручную" : "режим из профиля"}</p>
+    {values.optimization && <p>Режим профиля — {modeName[data.base_mode]}</p>}
     {profile.mode === "lex" && <>
-      <strong>Порядок уровней · {data.preset_levels ? "из профиля" : "встроенный"}</strong>
-      <ol>{profile.lex_levels.map((level, i) => <li key={i}>{criteria(level)}</li>)}</ol>
+      <strong>Порядок уровней · {customLevels ? "вручную" : data.preset_levels ? "из профиля" : "встроенный"}</strong>
+      <ol>{data.effective_levels.map((level, i) => <li key={i}>{criteria(level)}</li>)}</ol>
     </>}
+    {data.base_mode === "lex" && (customLevels || profile.mode === "weighted") && <details>
+      <summary>Уровни выбранного профиля</summary>
+      <ol>{data.base_levels.map((level, i) => <li key={i}>{criteria(level)}</li>)}</ol>
+    </details>}
     <details>
       <summary>Веса критериев · отличий от выбранного профиля — {differences} · отличий от встроенного профиля — {changes}</summary>
       <table>

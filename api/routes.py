@@ -19,7 +19,7 @@ from ninja.errors import HttpError
 
 from scheduler import __version__
 from scheduler.compare import diff_schedules
-from scheduler.criteria import LABELS, PRESETS
+from scheduler.criteria import LABELS, PRESETS, ROOM_STAGE_CRITS
 from scheduler.criteria import Crit as CritEnum
 from scheduler.departures import departures
 from scheduler.domain import PREF_ONLINE_ONLY, Assignment, Schedule, Week
@@ -383,7 +383,7 @@ def run_create(request: HttpRequest, sem_id: int, body: s.RunIn):  # type: ignor
     require(request, "timetable.add_solverun")
     sem = get_object_or_404(m.Semester, pk=sem_id)
     snapshot = None
-    if body.weight_overrides:
+    if body.weight_overrides or body.optimization:
         snapshot, preset, reference = _prepare(sem, body.model_dump())
     else:
         preset = get_object_or_404(m.WeightPreset, pk=body.preset_id) if body.preset_id else default_preset()
@@ -776,6 +776,10 @@ def run_preview(request: HttpRequest, sem_id: int, body: s.RunIn) -> s.RunPrevie
         supplied=sorted(k for k in body.model_fields_set if getattr(body, k) is not None),
         profile=s.ProfilePreview(**snapshot["profile"]),
         builtin=s.ProfilePreview(**to_jsonable(PRESETS["default"])),
+        base_mode=snapshot["base_mode"],
+        base_levels=snapshot["base_levels"],
+        effective_levels=snapshot["effective_levels"],
+        slot_criteria=[c.value for c in CritEnum if c not in ROOM_STAGE_CRITS],
         base_weights=snapshot["base_weights"],
         preset_weights=list(preset.weights) if preset else [],
         preset_costs=list(preset.pref_cost) if preset else [],
@@ -832,7 +836,7 @@ def scenario_start(request: HttpRequest, scenario_id: int):  # type: ignore[no-u
             **{
                 k: v
                 for k, v in obj.options.items()
-                if k not in ("preset_id", "reference_variant_id", "weight_overrides")
+                if k not in ("preset_id", "reference_variant_id", "weight_overrides", "optimization")
             },
         )
     except RunConflict as e:
