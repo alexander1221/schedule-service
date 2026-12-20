@@ -221,6 +221,26 @@ export interface Scenario {
   };
 }
 
+interface ProfilePreview {
+  name: string;
+  mode: "weighted" | "lex";
+  weights: Record<string, number>;
+  pref_cost: Record<string, number>;
+  lex_levels: string[][];
+}
+
+export interface RunPreview {
+  effective: Scenario["options"] & { workers: number };
+  requested_workers: number | null;
+  supplied: string[];
+  profile: ProfilePreview;
+  builtin: ProfilePreview;
+  preset_weights: string[];
+  preset_costs: string[];
+  preset_levels: boolean;
+  labels: Record<string, string>;
+}
+
 export interface ScenarioHistory extends Scenario {
   runs: Run[];
   changed_run_ids: number[];

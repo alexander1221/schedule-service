@@ -1,6 +1,6 @@
 // Клиент API /api/v1/ — та же сессия, что у админки; для изменений — CSRF-токен из cookie.
 import type { CheckResult, Diff, Entity, Grid, Me, Move, Prefs, Run, Scenario, ScenarioHistory, Semester, Variant, Week, Who } from "./types";
-import type { TeacherRules } from "./types";
+import type { RunPreview, TeacherRules } from "./types";
 
 export class ApiError extends Error {
   constructor(
@@ -59,6 +59,7 @@ export const api = {
   createScenario: (id: number, body: object) => request<Scenario>("POST", `/semesters/${id}/scenarios`, body),
   editScenario: (id: number, body: object) => request<Scenario>("PATCH", `/scenarios/${id}`, body),
   startScenario: (id: number) => request<Run>("POST", `/scenarios/${id}/runs`),
+  preview: (id: number, body: object) => request<RunPreview>("POST", `/semesters/${id}/runs/preview`, body),
   calculate: (id: number, body: object) => request<Run>("POST", `/semesters/${id}/runs`, body),
   me: () => request<Me>("GET", "/me"),
   semesters: () => request<Semester[]>("GET", "/semesters"),

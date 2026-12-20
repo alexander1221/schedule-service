@@ -154,6 +154,45 @@ def test_items_and_pins(api, synthetic):
 # ------------------------------------------------------------------ запуски расчёта
 
 
+def test_preview_matches_scenario_without_mutating_profile_or_queue(api, synthetic, settings):
+    settings.SOLVER_MAX_WORKERS = 2
+    sem = synthetic[0]
+    base = f"{API}/semesters/{sem.pk}"
+    preset = m.WeightPreset.objects.create(
+        name="Проверка", weights={"teacher_gaps": 91}, mode="lex", pref_cost={"1": -3}, lex_levels=[["teacher_gaps"]]
+    )
+    options = {"preset_id": preset.pk, "seed": 0, "workers": 8}
+    response = jpost(api, base + "/runs/preview", options)
+    assert response.status_code == 200, response.content
+    data = response.json()
+    assert data["effective"]["workers"] == 2 and data["requested_workers"] == 8
+    assert data["supplied"] == ["preset_id", "seed", "workers"]
+    assert data["preset_weights"] == ["teacher_gaps"] and data["profile"]["weights"]["teacher_gaps"] == 91
+    assert data["profile"]["pref_cost"]["1"] == -3 and data["preset_levels"]
+    assert data["profile"]["weights"]["group_gaps"] == data["builtin"]["weights"]["group_gaps"]
+    assert not sem.runs.exists() and not sem.scenarios.exists()
+    preset.refresh_from_db()
+    assert preset.weights == {"teacher_gaps": 91}
+    obj = jpost(api, base + "/scenarios", {"name": "Опыт", "options": options}).json()
+    run = jpost(api, f"{API}/scenarios/{obj['id']}/runs").json()
+    assert run["workers"] == data["effective"]["workers"]
+    assert sem.runs.get().input_snapshot["profile"] == data["profile"]
+
+
+def test_preview_defaults_and_errors(api, synthetic):
+    sem = synthetic[0]
+    url = f"{API}/semesters/{sem.pk}/runs/preview"
+    m.WeightPreset.objects.update(is_default=False)
+    data = jpost(api, url).json()
+    assert data["profile"] == data["builtin"] and not data["supplied"]
+    preset = m.WeightPreset.objects.create(name="Основной", is_default=True)
+    assert jpost(api, url).json()["effective"]["preset_id"] == preset.pk
+    assert jpost(api, url, {"preset_id": preset.pk + 100}).status_code == 400
+    assert jpost(api, url, {"workers": 0}).status_code == 422
+    assert jpost(Client(), url).status_code == 401
+    assert not sem.runs.exists()
+
+
 def test_runs_create_conflict_cancel(api, synthetic, settings):
     settings.SOLVER_MAX_WORKERS = 2
     sem = synthetic[0]

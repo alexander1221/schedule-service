@@ -1,4 +1,6 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
+import { SettingsPreview } from "./SettingsPreview";
+import type { RunPreview } from "./types";
 import { api } from "./api";
 import { TeacherLimits, RuleLookup, allowanceSummary, departureNames, isGapRule } from "./TeacherLimits";
 import type { TeacherAllowance, Run, Scenario, ScenarioHistory } from "./types";
@@ -21,6 +23,23 @@ export function Calculation({ semester, selected, run, onRun, fail }: Props) {
   const [dirty, setDirty] = useState(false);
   const [formVersion, setFormVersion] = useState(0);
   const settings = current?.options;
+  const [preview, setPreview] = useState<RunPreview | null>(null);
+  const generation = useRef(0);
+
+  function invalidatePreview() {
+    generation.current++;
+    setPreview(null);
+  }
+
+  function changed() {
+    invalidatePreview();
+    setDirty(true);
+  }
+
+  useEffect(() => {
+    // При смене варианта флажок пересборки сбрасывается вместе с полем формы.
+    if (!current) invalidatePreview();
+  }, [selected, current]);
 
   async function manage(action: () => Promise<void>) {
     setPending(true);
@@ -41,6 +60,7 @@ export function Calculation({ semester, selected, run, onRun, fail }: Props) {
   }
 
   function restoreForm(item: ScenarioHistory | null) {
+    invalidatePreview();
     // Заново создаём поля с defaultValue даже при той же редакции сценария.
     setFormVersion(version => version + 1);
     setLimits(item?.options.teacher_allowances ?? []);
@@ -99,7 +119,7 @@ export function Calculation({ semester, selected, run, onRun, fail }: Props) {
           </p>)}
         </details>
       </section>}
-      <form key={"settings-" + formVersion} onChange={() => setDirty(true)} onSubmit={(event) => {
+      <form key={"settings-" + formVersion} onChange={changed} onSubmit={(event) => {
         event.preventDefault();
         const data = new FormData(event.currentTarget);
         const options = Object.fromEntries(
@@ -117,7 +137,14 @@ export function Calculation({ semester, selected, run, onRun, fail }: Props) {
             teacher_id: data.get("teacher"), from_week: Number(data.get("week")), minimum: 1,
           } }),
         };
-        if (action === "save" || action === "copy") {
+        if (action === "preview") {
+          invalidatePreview();
+          const version = generation.current;
+          void manage(async () => {
+            const result = await api.preview(semester, values);
+            if (version === generation.current) setPreview(result);
+          });
+        } else if (action === "save" || action === "copy") {
           const name = String(data.get("scenarioName")).trim();
           if (!name) return fail(new Error("Введите название сценария"));
           void manage(async () => {
@@ -160,15 +187,17 @@ export function Calculation({ semester, selected, run, onRun, fail }: Props) {
         </>}
         {!allow && <TeacherLimits rules={limits} teachers={teachers}
           loadTeachers={() => api.teachers(semester).then(setTeachers).catch(fail)}
-          update={items => { setLimits(items); setDirty(true); }} />}
+          update={items => { setLimits(items); changed(); }} />}
         {!current && !limits.some(a => isGapRule(a.rule)) && <button disabled={pending}>{allow || limits.length ? "Запустить с уступкой" : "Запустить строгий расчёт"}</button>}
         <label>Название сценария <input name="scenarioName" maxLength={100} defaultValue={current?.name} /></label>
         <button value="save" disabled={pending}>{current ? "Сохранить изменения" : "Сохранить сценарий"}</button>
+        <button value="preview" disabled={pending}>Проверить настройки</button>
         {current && <button value="copy" disabled={pending}>Сохранить копию</button>}
         <button type="button" disabled={pending || !dirty} onClick={() => restoreForm(current)}>
           {current ? "Вернуть редакцию №" + current.revision : "Сбросить настройки"}
         </button>
       </form>
+      {preview && <SettingsPreview data={preview} saved={settings} />}
       <form onSubmit={(event) => {
         event.preventDefault();
         void submit(api.run(Number(new FormData(event.currentTarget).get("id"))));

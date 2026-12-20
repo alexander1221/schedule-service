@@ -19,20 +19,21 @@ from ninja.errors import HttpError
 
 from scheduler import __version__
 from scheduler.compare import diff_schedules
-from scheduler.criteria import LABELS
+from scheduler.criteria import LABELS, PRESETS
 from scheduler.criteria import Crit as CritEnum
 from scheduler.departures import departures
 from scheduler.domain import PREF_ONLINE_ONLY, Assignment, Schedule, Week
 from scheduler.gaps import reviewed_gaps
 from scheduler.precheck import precheck
 from scheduler.rule_catalog import TeacherRules, teacher_rules
+from scheduler.serialization import to_jsonable
 from scheduler.validator import Report, validate
 from timetable import models as m
 from timetable.services import scenarios
 from timetable.services import views as sv
 from timetable.services.problem import ProblemBuildError, build_problem
 from timetable.services.rebuild import LessonMove, RebuildError, rebuild_variant
-from timetable.services.runs import RunConflict, enqueue, request_cancel
+from timetable.services.runs import RunConflict, effective_workers, enqueue, request_cancel
 from timetable.services.variants import ApproveError, approve_variant, default_preset, load_for_report, load_variant
 
 from . import schemas as s
@@ -742,6 +743,31 @@ def _prepare(
         return scenarios.prepare(sem, options)
     except ValueError as exc:
         raise HttpError(400, str(exc)) from exc
+
+
+@api.post("/semesters/{sem_id}/runs/preview", response=s.RunPreview, summary="Проверить настройки без запуска")
+def run_preview(request: HttpRequest, sem_id: int, body: s.RunIn) -> s.RunPreview:
+    require(request, "timetable.add_solverun", "timetable.view_solverun")
+    sem = get_object_or_404(m.Semester, pk=sem_id)
+    snapshot, preset, _ = _prepare(sem, body.model_dump())
+    effective = body.model_copy(
+        update={
+            "workers": effective_workers(body.workers),
+            "preset_id": preset.pk if preset else None,
+            "name_prefix": body.name_prefix or "Вариант",
+        }
+    )
+    return s.RunPreview(
+        effective=effective,
+        requested_workers=body.workers,
+        supplied=sorted(k for k in body.model_fields_set if getattr(body, k) is not None),
+        profile=s.ProfilePreview(**snapshot["profile"]),
+        builtin=s.ProfilePreview(**to_jsonable(PRESETS["default"])),
+        preset_weights=list(preset.weights) if preset else [],
+        preset_costs=list(preset.pref_cost) if preset else [],
+        preset_levels=bool(preset and preset.lex_levels),
+        labels={key.value: label for key, label in LABELS.items()},
+    )
 
 
 @api.post("/semesters/{sem_id}/scenarios", response={201: s.ScenarioOut})

@@ -160,6 +160,26 @@ class RunIn(Schema, extra="forbid"):
     name_prefix: str = Field("Вариант", max_length=80)
 
 
+class ProfilePreview(Schema):
+    name: str
+    mode: Literal["weighted", "lex"]
+    weights: dict[str, int]
+    pref_cost: dict[str, int]
+    lex_levels: list[list[str]]
+
+
+class RunPreview(Schema):
+    effective: RunIn
+    requested_workers: int | None
+    supplied: list[str]
+    profile: ProfilePreview
+    builtin: ProfilePreview
+    preset_weights: list[str]
+    preset_costs: list[str]
+    preset_levels: bool
+    labels: dict[str, str]
+
+
 class VisitDeparture(Schema):
     teacher_id: str
     week: int
