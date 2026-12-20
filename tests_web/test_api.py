@@ -430,6 +430,7 @@ def test_visit_allowance_contract(api, synthetic):
 @pytest.mark.django_db(transaction=True)
 def test_allowance_worker_and_human_approval(api, dispatcher, monkeypatch, capsys, local_transport):
     import json
+    from pathlib import Path
 
     from mcp_server.client import ApiClient
     from mcp_server.service_cli import main
@@ -454,6 +455,30 @@ def test_allowance_worker_and_human_approval(api, dispatcher, monkeypatch, capsy
     vid = result["variant_ids"][0]
     assert {d["week"] for d in result["departures"][str(vid)]} == {13, 14}
     problem, sched = load_variant(m.ScheduleVariant.objects.get(pk=vid))
+    original = result["departures"][str(vid)]
+    check_url = f"/variants/{vid}/check"
+    first, second = sched.assignments
+    moves = [
+        dict(
+            item_id=int(a.item_id),
+            day=1,
+            pair=int(a.slot_id.split("-")[1]),
+            to_day=1,
+            to_pair=int(b.slot_id.split("-")[1]),
+        )
+        for a, b in ((first, second), (second, first))
+    ]
+    preview = jpost(api, API + check_url, {"moves": moves}).json()
+    assert preview["ok"]
+    expected = json.loads(
+        (Path(__file__).parents[1] / "frontend/src/departure-contract.json").read_text(encoding="utf-8")
+    )
+    teacher = problem.teacher_by_id[rule["teacher_id"]]
+    new_slot = second.slot_id if first.slot_id in original[0]["slots"] else first.slot_id
+    assert preview["departures"] == [
+        dict(expected, teacher_id=teacher.id, name=teacher.name, slots=[new_slot], week=week) for week in (13, 14)
+    ]
+    assert api.get(f"{API}/runs/{run['id']}").json()["departures"][str(vid)] == original
     assert validate(problem, sched).ok
     problem.visit_allowance = None
     assert not validate(problem, sched).ok
@@ -468,6 +493,12 @@ def test_allowance_worker_and_human_approval(api, dispatcher, monkeypatch, capsy
     monkeypatch.setenv("RASPISANIE_TOKEN", token)
     tools = {t.name: t.fn for t in make_tools(ApiClient(local_transport, token))}
     flags = ["--server", local_transport, "--json"]
+    capsys.readouterr()
+    assert main([*flags, "departures", str(vid), "--moves", json.dumps(moves)]) == 0
+    assert json.loads(capsys.readouterr().out) == preview
+    assert main([*flags[:-1], "departures", str(vid), "--moves", json.dumps(moves)]) == 0
+    assert capsys.readouterr().out.strip() == tools["departure_report"](vid, moves)
+    assert "offset=1" in tools["departure_report"](vid, moves, limit=1)
     start = [*flags, "start", str(sem.pk), "--variants", "1", "--seconds", "10"]
     capsys.readouterr()
     for reference in (None, vid):
@@ -839,6 +870,10 @@ def test_scoped_teacher_interfaces(api, dispatcher, monkeypatch, capsys, local_t
         entries = result["departures"][str(vid)]
         assert [x["week"] for x in entries] == [13, 14]
         assert all(d["rule"] == "teacher_min_day" and d["actual"] == 1 for d in entries)
+        preview = jpost(session, f"{API}/variants/{vid}/check", {"moves": []}).json()
+        assert preview["ok"]
+        assert [row["week"] for row in preview["departures"]] == [13, 14]
+        assert all(row["status"] == "allowed" and row["limit"] == 1 for row in preview["departures"])
         problem, schedule = load_variant(sem.variants.get(pk=vid))
         report = validate(problem, schedule)
         assert report.ok and report.departures == entries
@@ -948,6 +983,10 @@ def test_live_gap_contract_across_clients(dispatcher, monkeypatch, capsys, local
 
     def check_clients(status):
         report = client.post(url, {"moves": []})
+        gap_rows = [d for d in report["departures"] if d["rule"] == "teacher_gap_minutes"]
+        assert gap_rows and gap_rows[0]["actual"] == 140
+        assert gap_rows[0]["status"] == ("blocked" if status == "granted" else status)
+        assert gap_rows[0]["reason"] in tools["departure_report"](variant.pk)
         capsys.readouterr()
         assert main([*args, "--json", *command, "--full"]) == 0
         assert json.loads(capsys.readouterr().out) == report

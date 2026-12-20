@@ -235,7 +235,7 @@ export function GapPanel({ variantId, draft, check }: { variantId: number; draft
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
   const [query, setQuery] = useState("");
-  const result = draft ? check : base;
+  const result = draft ? check : loading ? null : base;
   const rows = result?.gaps;
   const blockers = result?.hard.filter(v => v.code.startsWith("teacher_gap_")) ?? [];
   const preferences = result?.warnings.filter(v => v.code.startsWith("teacher_gap_")) ?? [];
@@ -246,13 +246,39 @@ export function GapPanel({ variantId, draft, check }: { variantId: number; draft
     try {
       setBase(await api.check(variantId, []));
     } catch (e) {
+      setBase(null);
       setError(String(e));
     } finally {
       setLoading(false);
     }
   }
   return (
-    <section className="panel" aria-label="Окна">
+    <section className="panel" aria-label="Окна и отступления">
+      <details>
+        <summary>Отступления{draft ? " после переносов" : ""}</summary>
+        {!draft && <button type="button" disabled={loading} onClick={load}>
+          {base ? "Обновить отступления" : "Проверить отступления"}
+        </button>}
+        {!draft && error && <p role="alert">{error}</p>}
+        {result && <>
+          <p><strong className={result.ok ? "" : "bad"}>
+            {result.ok ? "Жёстких нарушений нет" : "Утверждение заблокировано"}
+          </strong></p>
+          {!result.ok && <ul>{result.hard.map((v, i) => <li key={i}>Причина — {v.message}</li>)}</ul>}
+          {result.departures.length === 0 && <p>Использованных отступлений нет.</p>}
+          <ol style={{ maxHeight: "24rem", overflowY: "auto" }}>
+            {result.departures.map((d, i) => <li key={i}>
+              <strong>{d.name}</strong> · неделя {d.week}{d.day !== null && `, ${DAYS[d.day]}`}
+              <div>{d.slots.map(s => {
+                const [day, pair] = s.split("-").map(Number);
+                return `${DAYS[day]}, ${pair}-я пара`;
+              }).join(", ") || "Нет пар"}</div>
+              <div>{d.label} · исходно {d.baseline}, предел сценария {d.limit}, факт {d.actual}</div>
+              <div className={["blocked", "missing", "revoked"].includes(d.status) ? "bad" : "muted"}>{d.reason}</div>
+            </li>)}
+          </ol>
+        </>}
+      </details>
       <details>
         <summary>Окна{draft ? " после переносов" : ""}</summary>
         {!draft && <button type="button" disabled={loading} onClick={load}>{base ? "Обновить проверку" : "Показать окна"}</button>}

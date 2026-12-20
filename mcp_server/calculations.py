@@ -112,6 +112,28 @@ def _consent_text(gap: dict[str, Any]) -> str:
     return " · " + " · ".join(parts)
 
 
+def departure_text(report: dict[str, Any], offset: int = 0, limit: int | None = None) -> str:
+    rows = report["departures"]
+    start = max(0, offset)
+    page = rows[start:] if limit is None else rows[start : start + limit]
+    lines = [
+        f"Отступлений в срезах — {len(rows)}.",
+        "Жёстких нарушений нет." if report["ok"] else "Утверждение заблокировано.",
+    ]
+    lines.extend(v["message"] for v in (report["hard"] if limit is None else report["hard"][:5]))
+    for row in page:
+        day = f", день {row['day']}" if row["day"] is not None else ""
+        slots = ", ".join(row["slots"]) or "нет пар"
+        lines.append(
+            f"{row['name']}, неделя {row['week']}{day}, слоты {slots}. "
+            f"{row['label']} — исходно {row['baseline']}, предел сценария {row['limit']}, "
+            f"факт {row['actual']}. {row['reason']}"
+        )
+    if limit is not None and start + len(page) < len(rows):
+        lines.append(f"Продолжение с offset={start + len(page)}")
+    return "\n".join(lines)
+
+
 def gap_report_text(report: dict[str, Any], offset: int = 0, limit: int | None = None) -> str:
     rows = report["gaps"]
     start = max(0, offset)

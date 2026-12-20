@@ -179,9 +179,22 @@ class GapConsentTests(TestCase):
         _, variants = run_and_save(sem, SolveParams(time_limit_s=5, workers=1, variants=1), run=run)
         (variant,) = variants
         self.assertEqual([d["baseline"] for d in variant.params["departures"]], [120, 120])
+        self.client.force_login(self.user)
+        url = f"/api/v1/variants/{variant.pk}/check"
+
+        def verify_review(status):
+            preview = self.client.post(url, {"moves": []}, content_type="application/json").json()
+            self.assertEqual(preview["ok"], status == "granted")
+            self.assertEqual(
+                [(d["baseline"], d["limit"], d["actual"], d["status"]) for d in preview["departures"]],
+                [(120, 140, 140, status)] * 2,
+            )
+
+        verify_review("blocked")
         with self.assertRaisesRegex(ApproveError, "140, предел 120"):
             approve_variant(variant)
         TeacherGapDecision.objects.create(**data, minutes=110, max_minutes=140, per_day=1, per_week=1)
+        verify_review("granted")
         report = validate(*load_for_check(variant))
         self.assertTrue(report.ok)
         self.assertEqual(len(report.warnings), 2)

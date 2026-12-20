@@ -1,0 +1,14 @@
+{
+  "teacher_id": "15",
+  "name": "Иванова А.А.",
+  "week": 13,
+  "day": 1,
+  "slots": ["1-2"],
+  "rule": "teacher_min_day",
+  "label": "Минимум очных пар",
+  "baseline": 2,
+  "limit": 1,
+  "actual": 1,
+  "status": "allowed",
+  "reason": "Разрешено сценарием"
+}

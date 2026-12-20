@@ -21,6 +21,7 @@ from scheduler import __version__
 from scheduler.compare import diff_schedules
 from scheduler.criteria import LABELS
 from scheduler.criteria import Crit as CritEnum
+from scheduler.departures import departures
 from scheduler.domain import PREF_ONLINE_ONLY, Assignment, Schedule, Week
 from scheduler.gaps import reviewed_gaps
 from scheduler.precheck import precheck
@@ -503,7 +504,7 @@ def _report(rep: Report) -> dict:  # type: ignore[type-arg]
 def variant_check(request: HttpRequest, variant_id: int, body: s.CheckIn):  # type: ignore[no-untyped-def]
     require(request, "timetable.view_schedulevariant")
     v = _variant(variant_id)
-    problem, sched, revoked = load_for_report(v)
+    problem, sched, revoked, snapshot = load_for_report(v)
     base = validate(problem, sched)
     assignments = copy.copy(sched.assignments)
     for mv in body.moves:
@@ -519,9 +520,14 @@ def variant_check(request: HttpRequest, variant_id: int, body: s.CheckIn):  # ty
             a.item_id, a.week, f"{mv.to_day}-{mv.to_pair}", room, a.teacher_remote, a.online_fallback
         )
     rep = validate(problem, Schedule(assignments, meta=sched.meta)) if body.moves else base
+    # Срезы недель включают границы сценария, согласия берём на момент проверки.
+    timeline = copy.copy(snapshot)
+    timeline.gap_limits = problem.gap_limits
+    gaps = reviewed_gaps(timeline, assignments, revoked)
     return s.CheckOut(
         **_report(rep),
-        gaps=reviewed_gaps(problem, assignments, revoked),
+        gaps=gaps,
+        departures=departures(snapshot, rep, gaps),
         base_total=base.total,
         delta=rep.total - base.total,
     )

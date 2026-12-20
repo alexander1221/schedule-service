@@ -7,7 +7,7 @@ import sys
 from typing import Any
 from urllib.parse import urlsplit
 
-from .calculations import describe, gap_report_text, scenario_text, start_run
+from .calculations import departure_text, describe, gap_report_text, scenario_text, start_run
 from .client import ApiClient, ApiError
 
 
@@ -35,6 +35,9 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--server", required=True)
     parser.add_argument("--json", action="store_true")
     commands = parser.add_subparsers(dest="action", required=True)
+    review = commands.add_parser("departures", help="Отступления и препятствия утверждению")
+    review.add_argument("id", type=int)
+    review.add_argument("--moves", default="[]", help="Предварительные переносы в JSON")
     gaps = commands.add_parser("gaps")
     gaps.add_argument("id", type=int)
     gaps.add_argument("--full", action="store_true", help="С --json вернуть полный результат проверки")
@@ -88,6 +91,13 @@ def main(argv: list[str] | None = None) -> int:
         if not token:
             raise ApiError("Задайте RASPISANIE_TOKEN")
         api = ApiClient(args.server, token)
+        if args.action == "departures":
+            moves = json.loads(args.moves)
+            if not isinstance(moves, list):
+                raise ApiError("Укажите список переносов")
+            report = api.post(f"/variants/{args.id}/check", {"moves": moves})
+            print(json.dumps(report, ensure_ascii=False) if args.json else departure_text(report))
+            return 0
         if args.action == "gaps":
             if args.full and not args.json:
                 raise ApiError("--full требует --json")
