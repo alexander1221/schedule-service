@@ -134,6 +134,9 @@ button[aria-pressed="true"] { background: var(--accent); color: var(--accent-tex
 .calculation summary { cursor: pointer; font-weight: 600; }
 .calculation form { display: flex; flex-wrap: wrap; align-items: center; gap: 1rem; margin: 1rem 0; }
 .calculation input[type="number"] { width: 9rem; }
+.manual-weights[open] { width: 100%; }
+.weight-fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 17rem), 1fr)); gap: 1rem; margin-top: 1rem; }
+.weight-fields label { display: grid; align-content: end; gap: .3rem; }
 .calculation select { max-width: 100%; }
 .scenario-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 1rem; margin-top: 1rem; }
 .teacher-limits { width: 100%; }

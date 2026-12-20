@@ -118,6 +118,8 @@ def describe(run: dict[str, Any]) -> str:
 def scenario_text(item: dict[str, Any]) -> str:
     opts = item["options"]
     lines = [f"Сценарий №{item['id']} · {item['name']} · редакция {item['revision']} · семестр {item['semester_id']}"]
+    if weights := opts.get("weight_overrides"):
+        lines.append("Ручные веса — " + ", ".join(f"{key}={value}" for key, value in weights.items()))
     if item["parent_id"]:
         lines.append(f"Копия сценария №{item['parent_id']}")
     if item["source_changed"]:

@@ -24,7 +24,8 @@ export function SettingsPreview({ data, saved }: { data: RunPreview; saved?: Opt
     data.supplied.includes("preset_id") ? source("preset_id") : "Профиль по умолчанию";
   const rule = values.visit_allowance;
   const weights = Object.entries(profile.weights);
-  const changes = weights.filter(([key, weight]) => weight !== builtin.weights[key]).length;
+  const differences = weights.filter(([key, value]) => value !== data.base_weights[key]).length;
+  const changes = weights.filter(([key]) => data.base_weights[key] !== builtin.weights[key]).length;
   const criteria = (level: string[]) => level.map(key => labels[key] ?? key).join(", ");
   return <section className="settings-preview" aria-label="Предпросмотр настроек">
     <h3>Параметры перед запуском</h3>
@@ -47,13 +48,15 @@ export function SettingsPreview({ data, saved }: { data: RunPreview; saved?: Opt
       <ol>{profile.lex_levels.map((level, i) => <li key={i}>{criteria(level)}</li>)}</ol>
     </>}
     <details>
-      <summary>Веса критериев · отличий от встроенного профиля — {changes}</summary>
+      <summary>Веса критериев · отличий от выбранного профиля — {differences} · отличий от встроенного профиля — {changes}</summary>
       <table>
-        <thead><tr><th>Критерий</th><th>Вес</th><th>Встроенный вес</th><th>Источник</th></tr></thead>
+        <thead><tr><th>Критерий</th><th>Итог</th><th>В профиле</th><th>Встроенный вес</th><th>Источник</th></tr></thead>
         <tbody>{weights.map(([key, value]) => <tr key={key}>
           <th scope="row">{labels[key] ?? key}</th>
-          <td>{value !== builtin.weights[key] ? <strong>{value}</strong> : value}</td>
-          <td>{builtin.weights[key]}</td><td>{data.preset_weights.includes(key) ? "Профиль" : "Встроенный"}</td>
+          <td>{value !== data.base_weights[key] ? <strong>{value}</strong> : value}</td>
+          <td>{data.base_weights[key]}</td>
+          <td>{builtin.weights[key]}</td><td>{values.weight_overrides?.[key] !== undefined ? "Вручную" :
+            data.preset_weights.includes(key) ? "Профиль" : "Встроенный"}</td>
         </tr>)}</tbody>
       </table>
     </details>

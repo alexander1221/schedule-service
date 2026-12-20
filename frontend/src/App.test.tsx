@@ -60,9 +60,9 @@ function mockApi(opts: { gapCheck?: boolean; me401?: boolean; draft?: boolean; r
     if (p === "/semesters/1/runs/preview") {
       const builtin = {name: "Базовый", mode: "weighted", weights: {teacher_gaps: 10}, pref_cost: {}, lex_levels: []};
       return json(200, {
-        effective: {...scenario.options, workers: 2, preset_id: 3}, requested_workers: 8,
-        supplied: ["workers"], builtin, profile: {...builtin, name: "Осенний", mode: "lex",
-          weights: {teacher_gaps: 91}, lex_levels: [["teacher_gaps"]]},
+        effective: {...scenario.options, weight_overrides: body.weight_overrides, workers: 2, preset_id: 3}, requested_workers: 8,
+        base_weights: {teacher_gaps: 91}, supplied: ["workers"], builtin, profile: {...builtin, name: "Осенний", mode: "lex",
+          weights: {teacher_gaps: body.weight_overrides?.teacher_gaps ?? 91}, lex_levels: [["teacher_gaps"]]},
         labels: {teacher_gaps: "Окна преподавателей"}, preset_weights: ["teacher_gaps"],
         preset_levels: true, preset_costs: [],
       });
@@ -469,7 +469,7 @@ test("предпросмотр показывает лимит и веса, не
   expect(panel.getByText("Лимит сервера, запрошено 8")).toBeTruthy();
   expect(panel.getByText(/Лексикографические уровни/)).toBeTruthy();
   fireEvent.click(panel.getByText(/отличий от встроенного профиля — 1/));
-  expect(panel.getByText("91")).toBeTruthy();
+  expect(panel.getAllByText("91")).toHaveLength(2);
   const posts = calls.filter(c => c.method === "POST");
   expect(posts).toHaveLength(1);
   expect(posts[0].url.endsWith("/runs/preview")).toBe(true);
@@ -662,4 +662,28 @@ test("проверка окон отделяет блокировку от по�
   const before = checks();
   fireEvent.click(screen.getByRole("button", {name:"Обновить проверку"}));
   await waitFor(() => expect(checks()).toBe(before + 1));
+});
+
+test("нулевой вес сохраняется в копии, сброс возвращает профиль", async () => {
+  const calls = mockApi();
+  render(<App />);
+  await lesson();
+  fireEvent.click(screen.getByText("Расширенные настройки расчёта"));
+  fireEvent.click(screen.getByText("Сценарии семестра"));
+  fireEvent.change(await screen.findByLabelText(/Открыть сценарий/), {target: {value: "8"}});
+  await screen.findByText(/Данные семестра изменились/);
+  fireEvent.click(screen.getByText(/Ручные веса/));
+  fireEvent.click(screen.getByText("Загрузить критерии и проверить веса"));
+  fireEvent.change(await screen.findByLabelText(/Окна преподавателей/), {target: {value: "0"}});
+  fireEvent.click(screen.getByText("Проверить настройки"));
+  expect(await screen.findByText(/отличий от выбранного профиля — 1/)).toBeTruthy();
+  expect(screen.getByText("Вручную")).toBeTruthy();
+  fireEvent.click(screen.getByText("Сохранить копию"));
+  await waitFor(() => expect(calls.find(c => c.method === "POST" && c.url.endsWith("/scenarios"))?.body)
+    .toMatchObject({parent_id: 8, options: {weight_overrides: {teacher_gaps: 0}}}));
+  await waitFor(() => expect(calls.some(c => c.url.endsWith("/scenarios/9"))).toBe(true));
+  fireEvent.click(screen.getByText("Сбросить все веса"));
+  fireEvent.click(screen.getByText("Проверить настройки"));
+  await waitFor(() => expect(calls.at(-1)?.body).toMatchObject({weight_overrides: {}}));
+  expect(calls.some(c => c.url.endsWith("/runs"))).toBe(false);
 });

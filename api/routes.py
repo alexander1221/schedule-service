@@ -34,7 +34,14 @@ from timetable.services import views as sv
 from timetable.services.problem import ProblemBuildError, build_problem
 from timetable.services.rebuild import LessonMove, RebuildError, rebuild_variant
 from timetable.services.runs import RunConflict, effective_workers, enqueue, request_cancel
-from timetable.services.variants import ApproveError, approve_variant, default_preset, load_for_report, load_variant
+from timetable.services.variants import (
+    ApproveError,
+    approve_variant,
+    default_preset,
+    load_for_report,
+    load_variant,
+    scoring_profile,
+)
 
 from . import schemas as s
 from .auth import StaffSession, TokenAuth, log_change, require
@@ -375,10 +382,14 @@ def runs_list(request: HttpRequest, sem_id: int, limit: int = Query(20, ge=1, le
 def run_create(request: HttpRequest, sem_id: int, body: s.RunIn):  # type: ignore[no-untyped-def]
     require(request, "timetable.add_solverun")
     sem = get_object_or_404(m.Semester, pk=sem_id)
-    preset = get_object_or_404(m.WeightPreset, pk=body.preset_id) if body.preset_id else default_preset()
-    reference = None
-    if body.reference_variant_id:
-        reference = get_object_or_404(m.ScheduleVariant, pk=body.reference_variant_id, semester=sem)
+    snapshot = None
+    if body.weight_overrides:
+        snapshot, preset, reference = _prepare(sem, body.model_dump())
+    else:
+        preset = get_object_or_404(m.WeightPreset, pk=body.preset_id) if body.preset_id else default_preset()
+        reference = None
+        if body.reference_variant_id:
+            reference = get_object_or_404(m.ScheduleVariant, pk=body.reference_variant_id, semester=sem)
     try:
         run = enqueue(
             sem,
@@ -389,6 +400,7 @@ def run_create(request: HttpRequest, sem_id: int, body: s.RunIn):  # type: ignor
             workers=body.workers,
             seed=body.seed,
             min_diff=body.min_diff,
+            snapshot=snapshot,
             preset=preset,
             reference=reference,
             name_prefix=body.name_prefix,
@@ -528,7 +540,8 @@ def variant_check(request: HttpRequest, variant_id: int, body: s.CheckIn):  # ty
     require(request, "timetable.view_schedulevariant")
     v = _variant(variant_id)
     problem, sched, revoked, snapshot = load_for_report(v)
-    base = validate(problem, sched)
+    profile = scoring_profile(v)
+    base = validate(problem, sched, profile)
     assignments = copy.copy(sched.assignments)
     for mv in body.moves:
         key = (str(mv.item_id), _week(mv.week), f"{mv.day}-{mv.pair}")
@@ -542,7 +555,7 @@ def variant_check(request: HttpRequest, variant_id: int, body: s.CheckIn):  # ty
         assignments[idx] = Assignment(
             a.item_id, a.week, f"{mv.to_day}-{mv.to_pair}", room, a.teacher_remote, a.online_fallback
         )
-    rep = validate(problem, Schedule(assignments, meta=sched.meta)) if body.moves else base
+    rep = validate(problem, Schedule(assignments, meta=sched.meta), profile) if body.moves else base
     # Срезы недель включают границы сценария, согласия берём на момент проверки.
     timeline = copy.copy(snapshot)
     timeline.gap_limits = problem.gap_limits
@@ -763,6 +776,7 @@ def run_preview(request: HttpRequest, sem_id: int, body: s.RunIn) -> s.RunPrevie
         supplied=sorted(k for k in body.model_fields_set if getattr(body, k) is not None),
         profile=s.ProfilePreview(**snapshot["profile"]),
         builtin=s.ProfilePreview(**to_jsonable(PRESETS["default"])),
+        base_weights=snapshot["base_weights"],
         preset_weights=list(preset.weights) if preset else [],
         preset_costs=list(preset.pref_cost) if preset else [],
         preset_levels=bool(preset and preset.lex_levels),
@@ -815,7 +829,11 @@ def scenario_start(request: HttpRequest, scenario_id: int):  # type: ignore[no-u
             preset=preset,
             reference=ref,
             user=request.user,
-            **{k: v for k, v in obj.options.items() if k not in ("preset_id", "reference_variant_id")},
+            **{
+                k: v
+                for k, v in obj.options.items()
+                if k not in ("preset_id", "reference_variant_id", "weight_overrides")
+            },
         )
     except RunConflict as e:
         return Status(409, s.Conflict(detail=str(e), active_run_id=e.active.pk if e.active else None))

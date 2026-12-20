@@ -41,6 +41,7 @@ EXPECTED = {
     "create_scenario",
     "edit_scenario",
     "run_scenario",
+    "preview_calculation",
     "start_calculation",
     "start_rebuild",
     "run_status",
@@ -80,6 +81,8 @@ class FakeApi(BaseHTTPRequestHandler):
         if self.headers.get("Authorization") != f"Bearer {TOKEN}":
             return self._send(401, {"detail": "Unauthorized"})
         p = self.path
+        if (method, p) == ("POST", "/api/v1/semesters/1/runs/preview"):
+            return self._send(200, {"effective": body})
         if (method, p) == ("POST", "/api/v1/runs/17/cancel"):
             return self._send(
                 200, {"id": 17, "status": "running", "status_label": "в работе", "cancel_requested": True}
@@ -312,3 +315,12 @@ def test_calculation_protocol_and_cli(api_url):
     report = json.loads(result.stdout)
     assert report["id"] == 41 and report["visit_allowance"]["from_week"] == 13
     assert [entry["week"] for entry in report["departures"]["7"]] == [13, 14]
+
+
+def test_preview_preserves_zero(api_url):
+    options = {"weight_overrides": {"teacher_gaps": 0}}
+
+    async def body(s):
+        return await s.call_tool("preview_calculation", {"semester_id": 1, "options": options})
+
+    assert json.loads(text(session_run(api_url, body))) == {"effective": options}

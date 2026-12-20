@@ -216,6 +216,7 @@ export interface Scenario {
   revision: number;
   source_changed: boolean;
   options: Pick<Run, "teacher_allowances" | "time_limit_s" | "visit_allowance" | "preset_id" | "reference_variant_id" | "name_prefix" | "seed" | "min_diff"> & {
+    weight_overrides?: Record<string, number>;
     workers: number | null;
     variants: number;
   };
@@ -235,6 +236,7 @@ export interface RunPreview {
   supplied: string[];
   profile: ProfilePreview;
   builtin: ProfilePreview;
+  base_weights: Record<string, number>;
   preset_weights: string[];
   preset_costs: string[];
   preset_levels: boolean;

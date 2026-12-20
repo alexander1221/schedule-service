@@ -8,6 +8,7 @@
 библиотеки строят JSON-схему параметров.
 """
 
+import json
 from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Any, Literal
@@ -203,11 +204,16 @@ def make_tools(api: ApiClient) -> list[ToolSpec]:
         """Условия и история запусков с вариантами по номеру сценария."""
         return scenario_text(api.get(f"/scenarios/{scenario_id}"))
 
+    def preview_calculation(semester_id: int, options: dict[str, Any] | None = None) -> str:
+        """Проверить options из create_scenario без запуска. base_weights — профиль, profile.weights — итог."""
+        return json.dumps(api.post(f"/semesters/{semester_id}/runs/preview", options or {}), ensure_ascii=False)
+
     def create_scenario(
         semester_id: int, name: str, parent_id: int | None = None, options: dict[str, Any] | None = None
     ) -> str:
         """Создать или скопировать сценарий. options принимает time_limit_s, variants, preset_id,
         reference_variant_id, workers, seed, min_diff, name_prefix и visit_allowance (teacher_id: str, from_week: int).
+        weight_overrides заменяет ручные веса целиком (например {"teacher_gaps": 0}), {} сбрасывает.
         Для нескольких правил используйте teacher_allowances как в start_calculation.
         Только в сценарии можно исследовать окна без согласия через teacher_allowances с rule=teacher_gap_draft,
         teacher_id (строка), minutes (с обедом), per_day, per_week, parity, from_week и to_week.
@@ -239,6 +245,7 @@ def make_tools(api: ApiClient) -> list[ToolSpec]:
         seed: int | None = None,
         min_diff: int | None = None,
         preset_id: int | None = None,
+        weight_overrides: dict[str, Any] | None = None,
         name_prefix: str | None = None,
         teacher_allowances: list[dict[str, Any]] | None = None,
     ) -> str:
@@ -262,6 +269,7 @@ def make_tools(api: ApiClient) -> list[ToolSpec]:
                 seed=seed,
                 min_diff=min_diff,
                 preset_id=preset_id,
+                weight_overrides=weight_overrides,
                 name_prefix=name_prefix,
             )
         )
@@ -417,6 +425,7 @@ def make_tools(api: ApiClient) -> list[ToolSpec]:
         ToolSpec(create_scenario, "Создать или скопировать сценарий", read_only=False),
         ToolSpec(edit_scenario, "Изменить сценарий", read_only=False),
         ToolSpec(run_scenario, "Запустить сценарий", read_only=False),
+        ToolSpec(preview_calculation, "Проверить настройки"),
         ToolSpec(start_calculation, "Начать расчёт", read_only=False),
         ToolSpec(start_rebuild, "Запустить пересборку", read_only=False),
         ToolSpec(run_status, "Ход расчёта"),

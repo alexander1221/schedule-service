@@ -13,7 +13,7 @@ from django.db import transaction
 
 from scheduler.criteria import PRESETS, Crit, Mode, WeightProfile
 from scheduler.domain import Assignment, Problem, Schedule, VisitAllowance, Week
-from scheduler.serialization import problem_from_dict, problem_to_dict
+from scheduler.serialization import from_dict, problem_from_dict, problem_to_dict, to_jsonable
 from scheduler.solver import CpSatSolver, ProgressCallback, SolveParams, SolveResult
 from scheduler.teacher_limits import GAP_RULES, TeacherAllowance
 from scheduler.validator import Report, validate
@@ -110,6 +110,14 @@ def save_variant(
     return v
 
 
+def scoring_profile(variant: m.ScheduleVariant) -> WeightProfile | None:
+    """Повторная проверка не зависит от правок профиля или удаления запуска."""
+    data = variant.params.get("scoring_profile")
+    if not data and variant.run_id:
+        data = (variant.run.input_snapshot or {}).get("profile")
+    return from_dict(WeightProfile, data) if data else None
+
+
 def load_variant(v: m.ScheduleVariant) -> tuple[Problem, Schedule]:
     """Вариант → (задача из снимка, расписание). Не зависит от текущего состояния справочников."""
     problem = problem_from_dict(v.problem_snapshot)
@@ -196,6 +204,7 @@ def run_and_save(
                     "variants": params.variants,
                     "min_diff": params.min_diff,
                     "profile": params.profile.name,
+                    "scoring_profile": to_jsonable(params.profile),
                     "mode": params.profile.mode.value,
                     "reference": bool(params.reference),
                     "stopped": result.stopped,
