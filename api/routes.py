@@ -22,7 +22,7 @@ from scheduler.compare import diff_schedules
 from scheduler.criteria import LABELS
 from scheduler.criteria import Crit as CritEnum
 from scheduler.domain import PREF_ONLINE_ONLY, Assignment, Schedule, Week
-from scheduler.gaps import schedule_gaps
+from scheduler.gaps import reviewed_gaps
 from scheduler.precheck import precheck
 from scheduler.validator import Report, validate
 from timetable import models as m
@@ -31,7 +31,7 @@ from timetable.services import views as sv
 from timetable.services.problem import ProblemBuildError, build_problem
 from timetable.services.rebuild import LessonMove, RebuildError, rebuild_variant
 from timetable.services.runs import RunConflict, enqueue, request_cancel
-from timetable.services.variants import ApproveError, approve_variant, default_preset, load_for_check, load_variant
+from timetable.services.variants import ApproveError, approve_variant, default_preset, load_for_report, load_variant
 
 from . import schemas as s
 from .auth import StaffSession, TokenAuth, log_change, require
@@ -503,7 +503,7 @@ def _report(rep: Report) -> dict:  # type: ignore[type-arg]
 def variant_check(request: HttpRequest, variant_id: int, body: s.CheckIn):  # type: ignore[no-untyped-def]
     require(request, "timetable.view_schedulevariant")
     v = _variant(variant_id)
-    problem, sched = load_for_check(v)
+    problem, sched, revoked = load_for_report(v)
     base = validate(problem, sched)
     assignments = copy.copy(sched.assignments)
     for mv in body.moves:
@@ -520,7 +520,10 @@ def variant_check(request: HttpRequest, variant_id: int, body: s.CheckIn):  # ty
         )
     rep = validate(problem, Schedule(assignments, meta=sched.meta)) if body.moves else base
     return s.CheckOut(
-        **_report(rep), gaps=schedule_gaps(problem, assignments), base_total=base.total, delta=rep.total - base.total
+        **_report(rep),
+        gaps=reviewed_gaps(problem, assignments, revoked),
+        base_total=base.total,
+        delta=rep.total - base.total,
     )
 
 

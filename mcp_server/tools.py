@@ -12,7 +12,7 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Any, Literal
 
-from .calculations import describe, gaps_text, run_parameters, scenario_text, start_run
+from .calculations import describe, gap_report_text, run_parameters, scenario_text, start_run
 from .client import ApiClient, ApiError
 
 DAYS = {1: "Пн", 2: "Вт", 3: "Ср", 4: "Чт", 5: "Пт", 6: "Сб"}
@@ -322,10 +322,9 @@ def make_tools(api: ApiClient) -> list[ToolSpec]:
         return "\n".join(out)
 
     def gap_report(variant_id: int, offset: int = 0, limit: int = 30) -> str:
-        """Окна преподавателей и составов групп по периодам в минутах с обедом."""
-        rows = api.post(f"/variants/{variant_id}/check", {"moves": []})["gaps"]
-        start = max(offset, 0)
-        return f"Всего окон в срезах {len(rows)}.\n" + gaps_text(rows[start : start + max(1, min(limit, 100))])
+        """Окна с обедом, согласия, превышения и причины блокировки. До пяти сообщений каждой категории."""
+        report = api.post(f"/variants/{variant_id}/check", {"moves": []})
+        return gap_report_text(report, offset, max(1, min(limit, 100)))
 
     def compare_variants(variant_id: int, against_variant_id: int | None = None, limit: int = 15) -> str:
         """Что изменилось в варианте по сравнению с другим (по умолчанию — с эталоном пересборки или утверждённым):

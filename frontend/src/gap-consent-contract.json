@@ -1,0 +1,6 @@
+{
+  "status": "granted",
+  "minutes": {"target": 110, "maximum": 120, "excess": 20},
+  "day": {"target": 1, "maximum": 2, "excess": 0},
+  "week": {"target": 2, "maximum": 2, "excess": 0}
+}

@@ -102,8 +102,13 @@ export interface Prefs {
   even_prefs: Record<string, number>;
 }
 
+type GapBound = { target: number; maximum: number; excess: number };
+export type GapConsent =
+  | { status: "revoked" | "missing" }
+  | { status: "granted"; minutes: GapBound; day: GapBound; week: GapBound };
+
 export interface CheckResult {
-  gaps: { name: string; week_number: number; parity: string; day: number; after_pair: number; before_pair: number; minutes: number; lunch_minutes: number; day_count: number; week_count: number }[];
+  gaps: { consent?: GapConsent | null; name: string; week_number: number; parity: string; day: number; after_pair: number; before_pair: number; minutes: number; lunch_minutes: number; day_count: number; week_count: number }[];
   ok: boolean;
   hard: Violation[];
   warnings: Violation[];

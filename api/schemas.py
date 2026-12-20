@@ -6,7 +6,7 @@ from typing import Any, Literal
 from ninja import Field, Schema
 
 from scheduler.constraints import FIRST_LATER_WEEK, VISIT_FLOOR, VISIT_MINIMUM
-from scheduler.gaps import Gap
+from scheduler.gaps import ReviewedGap
 
 WeekIn = Literal["both", "odd", "even"]
 
@@ -267,7 +267,7 @@ class RebuildIn(Schema, extra="forbid"):
 
 
 class CheckOut(Schema):
-    gaps: list[Gap]
+    gaps: list[ReviewedGap]
     ok: bool = Field(description="жёстких нарушений нет")
     hard: list[Violation]
     warnings: list[Violation]

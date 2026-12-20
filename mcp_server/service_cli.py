@@ -7,7 +7,7 @@ import sys
 from typing import Any
 from urllib.parse import urlsplit
 
-from .calculations import describe, gaps_text, scenario_text, start_run
+from .calculations import describe, gap_report_text, scenario_text, start_run
 from .client import ApiClient, ApiError
 
 
@@ -35,7 +35,9 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--server", required=True)
     parser.add_argument("--json", action="store_true")
     commands = parser.add_subparsers(dest="action", required=True)
-    commands.add_parser("gaps").add_argument("id", type=int)
+    gaps = commands.add_parser("gaps")
+    gaps.add_argument("id", type=int)
+    gaps.add_argument("--full", action="store_true", help="С --json вернуть полный результат проверки")
     start = commands.add_parser("start")
     start.add_argument("semester", type=int)
     commands.add_parser("scenarios").add_argument("semester", type=int)
@@ -87,8 +89,11 @@ def main(argv: list[str] | None = None) -> int:
             raise ApiError("Задайте RASPISANIE_TOKEN")
         api = ApiClient(args.server, token)
         if args.action == "gaps":
-            rows = api.post(f"/variants/{args.id}/check", {"moves": []})["gaps"]
-            print(json.dumps(rows, ensure_ascii=False) if args.json else gaps_text(rows))
+            if args.full and not args.json:
+                raise ApiError("--full требует --json")
+            report = api.post(f"/variants/{args.id}/check", {"moves": []})
+            data = report if args.full else report["gaps"]
+            print(json.dumps(data, ensure_ascii=False) if args.json else gap_report_text(report))
             return 0
         if args.action == "scenarios":
             items = api.get(f"/semesters/{args.semester}/scenarios")

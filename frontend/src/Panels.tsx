@@ -1,7 +1,7 @@
 // Боковые панели: черновик переносов с проверкой, ход расчёта, сравнение вариантов.
 import { api } from "./api";
 import { useState } from "react";
-import type { CheckResult, Diff, Move, Run, Variant, Violation } from "./types";
+import type { CheckResult, Diff, GapConsent, Move, Run, Variant, Violation } from "./types";
 
 const DAYS = ["", "Пн", "Вт", "Ср", "Чт", "Пт", "Сб"];
 const WEEKS: Record<string, string> = { both: "каждую неделю", odd: "нечётная", even: "чётная" };
@@ -216,6 +216,20 @@ export function DiffPanel(props: {
   );
 }
 
+function ConsentDetails({ consent }: { consent: GapConsent }) {
+  if (consent.status !== "granted") {
+    return <div className="bad">{consent.status === "revoked" ? "Согласие отозвано" : "Нет согласия"} · утверждение заблокировано</div>;
+  }
+  const limits = [["Минут", consent.minutes], ["Окон за день", consent.day], ["Окон за неделю", consent.week]] as const;
+  return <div>Согласие действует
+    {limits.map(([label, bound]) => <div key={label} className={bound.excess ? "bad" : "muted"}>
+      {label} до {bound.maximum}
+      {bound.target !== bound.maximum && ` (цель ${bound.target})`}
+      {bound.excess > 0 && `, превышение на ${bound.excess}`}
+    </div>)}
+  </div>;
+}
+
 export function GapPanel({ variantId, draft, check }: { variantId: number; draft: boolean; check: CheckResult | null }) {
   const [base, setBase] = useState<CheckResult | null>(null);
   const [loading, setLoading] = useState(false);
@@ -261,6 +275,7 @@ export function GapPanel({ variantId, draft, check }: { variantId: number; draft
               между парами {g.after_pair} и {g.before_pair} — {g.minutes} мин
               {g.lunch_minutes > 0 && ` (включая обед ${g.lunch_minutes} мин)`}
               <div className="muted">За день — {g.day_count}, за неделю — {g.week_count}</div>
+              {g.consent && <ConsentDetails consent={g.consent} />}
             </li>)}
           </ol>
         </>}

@@ -1,8 +1,9 @@
 """Окна в реальном времени по составам студентов и периодам нагрузки."""
 
 from collections import Counter, defaultdict
-from dataclasses import dataclass, replace
+from dataclasses import asdict, dataclass, replace
 from itertools import pairwise
+from typing import Literal
 
 from .domain import Assignment, Problem, Slot, weeks_of
 from .teacher_limits import TeacherLimits
@@ -23,6 +24,51 @@ class Gap:
     lunch_minutes: int
     day_count: int = 0
     week_count: int = 0
+
+
+@dataclass(frozen=True)
+class GapBound:
+    target: int
+    maximum: int
+    excess: int
+
+
+@dataclass(frozen=True)
+class GapReview:
+    status: Literal["missing", "revoked", "granted"]
+    minutes: GapBound | None = None
+    day: GapBound | None = None
+    week: GapBound | None = None
+
+
+@dataclass(frozen=True)
+class ReviewedGap(Gap):
+    consent: GapReview | None = None
+
+
+def reviewed_gaps(p: Problem, assignments: list[Assignment], revoked: set[str]) -> list[ReviewedGap]:
+    """Проверка по действующим решениям без временных разрешений сценария."""
+
+    def bound(actual: int, target: int, maximum: int) -> GapBound:
+        return GapBound(target, maximum, max(0, actual - maximum))
+
+    rows = []
+    for gap in schedule_gaps(p, assignments):
+        review = None
+        if gap.kind == "teacher":
+            limits = p.gap_limits.get(gap.entity_id)
+            if limits is None:
+                review = GapReview("revoked" if gap.entity_id in revoked else "missing")
+            else:
+                cap = limits.ceiling()
+                review = GapReview(
+                    "granted",
+                    bound(gap.minutes, limits.minutes, cap.minutes),
+                    bound(gap.day_count, limits.per_day, cap.per_day),
+                    bound(gap.week_count, limits.per_week, cap.per_week),
+                )
+        rows.append(ReviewedGap(**asdict(gap), consent=review))
+    return rows
 
 
 def schedule_gaps(p: Problem, assignments: list[Assignment], *, teachers_only: bool = False) -> list[Gap]:
