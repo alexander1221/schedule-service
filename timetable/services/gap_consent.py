@@ -26,12 +26,19 @@ def _latest(semester: Semester) -> dict[str, TeacherGapDecision]:
     return latest
 
 
-def current_gap_limits(semester: Semester) -> dict[str, GapLimits]:
-    return {
+def read_gap_policy(semester: Semester) -> tuple[dict[str, GapLimits], set[str]]:
+    """Один срез журнала для проверки и пояснений к ней."""
+    latest = _latest(semester)
+    limits = {
         teacher: GapLimits(row.minutes, row.per_day, row.per_week, row.max_minutes, row.max_per_day, row.max_per_week)
-        for teacher, row in _latest(semester).items()
+        for teacher, row in latest.items()
         if row.granted
     }
+    return limits, {teacher for teacher, row in latest.items() if not row.granted}
+
+
+def current_gap_limits(semester: Semester) -> dict[str, GapLimits]:
+    return read_gap_policy(semester)[0]
 
 
 def teacher_gap_violations(semester: Semester, gaps: Iterable[Gap]) -> list[GapViolation]:

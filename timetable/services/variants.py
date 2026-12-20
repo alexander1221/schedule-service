@@ -18,7 +18,7 @@ from scheduler.teacher_limits import GAP_RULES, TeacherAllowance
 from scheduler.validator import Report, validate
 
 from .. import models as m
-from .gap_consent import current_gap_limits
+from .gap_consent import read_gap_policy
 from .problem import build_problem
 
 
@@ -124,11 +124,16 @@ def load_variant(v: m.ScheduleVariant) -> tuple[Problem, Schedule]:
     return problem, sched
 
 
-def load_for_check(v: m.ScheduleVariant) -> tuple[Problem, Schedule]:
+def load_for_report(v: m.ScheduleVariant) -> tuple[Problem, Schedule, set[str]]:
     """Снимок расписания с актуальными согласиями для проверки и утверждения."""
     problem, schedule = load_variant(v)
-    problem.gap_limits = current_gap_limits(v.semester)
+    problem.gap_limits, revoked = read_gap_policy(v.semester)
     problem.teacher_allowances = [a for a in problem.teacher_allowances if a.rule not in GAP_RULES]
+    return problem, schedule, revoked
+
+
+def load_for_check(v: m.ScheduleVariant) -> tuple[Problem, Schedule]:
+    problem, schedule, _ = load_for_report(v)
     return problem, schedule
 
 

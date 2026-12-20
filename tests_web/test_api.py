@@ -905,3 +905,56 @@ def test_gap_permission_requires_saved_scenario(api):
     started = jpost(api, f"{API}/scenarios/{scenario['id']}/runs")
     assert started.status_code == 201
     assert started.json()["teacher_allowances"][0]["per_week"] == 2
+
+
+def test_live_gap_contract_across_clients(dispatcher, monkeypatch, capsys, local_transport):
+    import json
+    from pathlib import Path
+
+    from mcp_server.client import ApiClient
+    from mcp_server.service_cli import main
+    from mcp_server.tools import make_tools
+    from scheduler.domain import Assignment, Schedule, Week
+    from tests.helpers import add_item, tiny
+    from timetable.services.problem import build_problem, import_problem
+
+    p = tiny()
+    rows = []
+    for pair in ("2", "4", "6"):
+        add_item(p, pair)
+        rows.append(Assignment(pair, Week.BOTH, f"1-{pair}", "r1"))
+    sem, ids = import_problem(p, "Gap report")
+    variant = save_variant(sem, build_problem(sem), ids.schedule(Schedule(rows)), "Test")
+    _, token = ApiToken.issue(dispatcher, "CLI")
+    monkeypatch.setenv("RASPISANIE_TOKEN", token)
+    client = ApiClient(local_transport, token)
+    tools = {t.name: t.fn for t in make_tools(client)}
+    url = f"/variants/{variant.pk}/check"
+    args = ["--server", local_transport]
+    command = ["gaps", str(variant.pk)]
+    data = dict(semester=sem, teacher_id=ids.teachers["t1"], author=dispatcher, reason="private audit note")
+
+    def check_clients(status):
+        report = client.post(url, {"moves": []})
+        capsys.readouterr()
+        assert main([*args, "--json", *command, "--full"]) == 0
+        assert json.loads(capsys.readouterr().out) == report
+        assert main(args + command) == 0
+        text = capsys.readouterr().out.strip()
+        assert text == tools["gap_report"](variant.pk)
+        assert "private audit note" not in json.dumps(report)
+        assert all(g["consent"] is None for g in report["gaps"] if g["kind"] == "group")
+        teachers = [g for g in report["gaps"] if g["kind"] == "teacher"]
+        assert teachers and all(g["consent"]["status"] == status for g in teachers)
+        return teachers[0]["consent"], text
+
+    assert "нет согласия" in check_clients("missing")[1]
+    m.TeacherGapDecision.objects.create(
+        **data, granted=True, minutes=110, max_minutes=120, per_day=1, max_per_day=2, per_week=2
+    )
+    consent, text = check_clients("granted")
+    contract = Path(__file__).parents[1] / "frontend/src/gap-consent-contract.json"
+    assert consent == json.loads(contract.read_text(encoding="utf-8"))
+    assert "превышение на 20" in text and "Предупреждения" in text and "Утверждение блокируют" in text
+    m.TeacherGapDecision.objects.create(**data, granted=False)
+    assert "согласие отозвано" in check_clients("revoked")[1]

@@ -93,13 +93,46 @@ def scenario_text(item: dict[str, Any]) -> str:
     return "\n".join(lines)
 
 
+def _consent_text(gap: dict[str, Any]) -> str:
+    consent = gap.get("consent")
+    if not consent:
+        return ""
+    if consent["status"] != "granted":
+        reason = "согласие отозвано" if consent["status"] == "revoked" else "нет согласия"
+        return f" · {reason}, утверждение заблокировано"
+    parts = ["согласие действует"]
+    for key, label in (("minutes", "минут"), ("day", "окон за день"), ("week", "окон за неделю")):
+        limit = consent[key]
+        item = f"{label} до {limit['maximum']}"
+        if limit["target"] != limit["maximum"]:
+            item += f" (цель {limit['target']})"
+        if limit["excess"]:
+            item += f", превышение на {limit['excess']}"
+        parts.append(item)
+    return " · " + " · ".join(parts)
+
+
+def gap_report_text(report: dict[str, Any], offset: int = 0, limit: int | None = None) -> str:
+    rows = report["gaps"]
+    start = max(0, offset)
+    lines = [f"Всего окон в срезах {len(rows)}."]
+    for key, title in (("hard", "Утверждение блокируют"), ("warnings", "Предупреждения")):
+        issues = [v for v in report.get(key, []) if v["code"].startswith("teacher_gap_")]
+        if issues:
+            lines.append(f"{title} ({len(issues)})")
+            lines.extend(v["message"] for v in (issues if limit is None else issues[:5]))
+    page = rows[start:] if limit is None else rows[start : start + limit]
+    lines.append("На этой странице окон нет." if rows and not page else gaps_text(page))
+    return "\n".join(lines)
+
+
 def gaps_text(rows: list[dict[str, Any]]) -> str:
     return (
         "\n".join(
             f"{g['name']} · неделя {g['week_number']} ({'чётная' if g['parity'] == 'even' else 'нечётная'}), "
             f"день {g['day']}, между парами {g['after_pair']} и {g['before_pair']} — "
             f"{g['minutes']} мин (обед {g['lunch_minutes']} мин)"
-            f" · за день {g['day_count']}, за неделю {g['week_count']}"
+            f" · за день {g['day_count']}, за неделю {g['week_count']}" + _consent_text(g)
             for g in rows
         )
         or "Окон нет."

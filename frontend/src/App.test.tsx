@@ -1,3 +1,4 @@
+import gapContract from "./gap-consent-contract.json";
 import teacherContract from "./teacher-contract.json";
 // Интерфейс целиком с подменённым API: загрузка, перенос мышью и без неё, проверка, пересборка, сравнение.
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
@@ -118,7 +119,8 @@ function mockApi(opts: { gapCheck?: boolean; me401?: boolean; draft?: boolean; r
     }
     if (p === "/variants/7/check")
       return json(200, {
-        gaps: [{ name: "1ИТ1 · А", week_number: 3, parity: "odd", day: 2, after_pair: 2, before_pair: 4, minutes: 140, lunch_minutes: 40, day_count: 1, week_count: 2 }],
+        gaps: [{ name: opts.gapCheck ? "Преподаватель" : "1ИТ1 · А",
+          consent: opts.gapCheck ? gapContract : null, week_number: 3, parity: "odd", day: 2, after_pair: 2, before_pair: 4, minutes: 140, lunch_minutes: 40, day_count: opts.gapCheck ? 2 : 1, week_count: 2 }],
         ok: false,
         hard: opts.gapCheck ? [
           { code: "teacher_gap_minutes", message: "140 минут, предел 120", slot: "2-4", week: "odd", items: [5] },
@@ -503,6 +505,7 @@ test("проверка окон отделяет блокировку от по�
   fireEvent.click(screen.getByRole("button", {name:"Показать окна"}));
   await screen.findByText("Окна препятствуют утверждению");
   expect(screen.getByText("140 минут, предел 120")).toBeTruthy();
+  expect(screen.getByText("Минут до 120 (цель 110), превышение на 20")).toBeTruthy();
   fireEvent.click(screen.getByText(/Превышены пожелания/));
   expect(screen.getByText("Два окна, желательно одно")).toBeTruthy();
   const checks = () => calls.filter(c => c.url.endsWith("/check")).length;
