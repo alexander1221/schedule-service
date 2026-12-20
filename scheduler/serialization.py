@@ -24,7 +24,7 @@ T = TypeVar("T")
 def to_jsonable(obj: Any) -> Any:
     if isinstance(obj, WorkloadItem):
         # Не меняем снимки и хеши нагрузки без новых правил.
-        defaults = {"department": "", "pc_policy": "any", "required_room_id": None}
+        defaults = {"department": "", "pc_policy": "any", "required_room_id": None, "pavilion": False}
         return {
             f.name: to_jsonable(getattr(obj, f.name))
             for f in dataclasses.fields(obj)
