@@ -1,5 +1,7 @@
 """Выбор двух групп внутри разрешённого объединения (#14)."""
 
+from itertools import combinations
+
 import pytest
 
 from scheduler.criteria import Crit, WeightProfile
@@ -92,6 +94,18 @@ def test_rebuild_keeps_selected_pair():
     v = solve(p, reference=ref, profile=profile).variants[0]
     assert v.breakdown[Crit.CHANGES] == 0
     assert v.objective == v.total == 1
+
+
+def test_min_diff_counts_assignments_when_the_pair_changes():
+    result = solve(candidates(), variants=6, min_diff=2)
+    placements = [{(a.item_id, a.slot_id, a.week) for a in v.schedule.assignments} for v in result.variants]
+    assert len(placements) >= 2
+    for left, right in combinations(placements, 2):
+        assert len(left - right) >= 2
+
+
+def test_min_diff_cannot_exceed_the_number_of_assignments():
+    assert len(solve(candidates(), variants=2, min_diff=4).variants) == 1
 
 
 def test_no_merge_when_all_fit_or_no_pair_fits():

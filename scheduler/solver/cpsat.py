@@ -163,7 +163,6 @@ class CpSatSolver:
                 diagnostics=[f.message for f in findings if f.level == "error"],
             )
         result = SolveResult(Status.UNKNOWN, precheck=findings)
-        previous: list[list[tuple[str, str, Week]]] = []
         # отсечения этапа 2 верны для задачи целиком — переходят и в следующие варианты
         cuts: list[frozenset[str]] = []
         nogoods: list[tuple[str, list[tuple[str, Week]]]] = []
@@ -172,8 +171,8 @@ class CpSatSolver:
             # модель строится заново: уровни лексикографии одного прогона не протекают в следующий
             b = _Builder(problem, params.profile, params.reference)
             b.build()
-            for keys in previous:
-                b.forbid_close_to(keys, params.min_diff)
+            for previous in result.variants:
+                b.forbid_close_to(previous.schedule, params.min_diff)
             for c in cuts:
                 b.add_room_cut(c)
             for sid, present in nogoods:
@@ -245,8 +244,9 @@ class CpSatSolver:
                         rep.total,
                     )
                 )
-                previous.append(builder.true_literals(solver))
                 result.status = status if v == 0 else result.status
+                if params.min_diff > len(sched.assignments):
+                    break  # даже перенос всех занятий не даст нужного отличия
                 continue
             if v == 0:
                 if st == cp_model.INFEASIBLE:
@@ -368,10 +368,6 @@ class _Builder:
             any_online=any(it.format is Format.ONLINE or it.allow_online for it in items),
             rooms_late=rooms_late,
         )
-
-    @property
-    def unit_by_id(self) -> dict[str, Unit]:
-        return {u.id: u for u in self.units}
 
     def _units(self) -> None:
         p = self.p
@@ -1152,6 +1148,11 @@ class _Builder:
 
     # ------------------------------------------------------------ пересборка
 
+    def _kept(self, a: Assignment) -> Expr:
+        """Сохранилось ли назначение строки в слоте и неделе, независимо от партнёра и кабинета."""
+        choices = [self.unit_of_item[a.item_id], *self.pairs.get(a.item_id, [])]
+        return sum(v for u in choices if (v := u.occurrence(a.slot_id, a.week)) is not None)
+
     def _reference(self) -> None:
         if self.reference is None:
             return
@@ -1175,31 +1176,16 @@ class _Builder:
             if unit is None:
                 self.crit[Crit.CHANGES].append(1)
                 continue
-            choices = [unit, *self.pairs.get(a.item_id, [])]
-            kept = sum(v for u in choices if (v := u.occurrence(a.slot_id, a.week)) is not None)
-            self.crit[Crit.CHANGES].append(1 - kept)
+            self.crit[Crit.CHANGES].append(1 - self._kept(a))
             var = merged_unit.get(a.item_id, unit).occurrence(a.slot_id, a.week)
             if var is not None and var.index not in hinted:
                 hinted.add(var.index)
                 self.m.add_hint(var, 1)
 
-    def forbid_close_to(self, keys: list[tuple[str, str, Week]], k: int) -> None:
-        """Вариант должен отличаться от прежнего минимум на k назначений."""
-        lits: list[Expr] = []
-        for uid, sid, wk in keys:
-            u = self.unit_by_id[uid]
-            var = u.w.get(sid) if wk is Week.BOTH else u.b.get((sid, wk))
-            if var is not None:
-                lits.append(var)
-        k = max(1, min(k, len(keys)))
-        self.m.add(sum(lits) <= len(keys) - k)
-
-    def true_literals(self, solver: cp_model.CpSolver) -> list[tuple[str, str, Week]]:
-        out: list[tuple[str, str, Week]] = []
-        for u in self.units:
-            out += [(u.id, sid, Week.BOTH) for sid, v in u.w.items() if solver.value(v)]
-            out += [(u.id, sid, k) for (sid, k), v in u.b.items() if solver.value(v)]
-        return out
+    def forbid_close_to(self, previous: Schedule, k: int) -> None:
+        """Сравниваем назначения каждой строки, в том числе у участников объединений и блоков."""
+        kept = sum(self._kept(a) for a in previous.assignments)
+        self.m.add(kept <= len(previous.assignments) - max(1, k))
 
     # ------------------------------------------------------------ целевая функция и запуск
 

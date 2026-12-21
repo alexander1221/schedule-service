@@ -224,7 +224,9 @@ def validate(
             left, right = (Counter((a.week, a.slot_id, a.room_id) for a in occ[i]) for i in ids)
             if left != right:
                 hard(
-                    Violation("merge_partial", "Перенесите вместе все занятия выбранной пары групп", sid, k.value, ids)
+                    Violation(
+                        "merge_partial", "Группы должны заниматься вместе весь цикл или раздельно", sid, k.value, ids
+                    )
                 )
 
     # ------------------------------------------------ аудитории

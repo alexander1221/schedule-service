@@ -33,7 +33,7 @@ from timetable import models as m
 from timetable.services import scenarios
 from timetable.services import views as sv
 from timetable.services.problem import ProblemBuildError, build_problem
-from timetable.services.rebuild import LessonMove, RebuildError, rebuild_variant
+from timetable.services.rebuild import LessonMove, RebuildError, merge_move_conflicts, rebuild_variant
 from timetable.services.runs import RunConflict, effective_workers, enqueue, request_cancel
 from timetable.services.variants import (
     ApproveError,
@@ -64,8 +64,11 @@ def not_found(request: HttpRequest, exc: Http404):  # type: ignore[no-untyped-de
     return api.create_response(request, {"detail": "Не найдено"}, status=404)
 
 
-def _week(w: str) -> Week:
-    return {"both": Week.BOTH, "odd": Week.ODD, "even": Week.EVEN}[w]
+def _lesson_moves(moves: list[s.Move]) -> list[LessonMove]:
+    return [
+        LessonMove(mv.item_id, Week(mv.week), f"{mv.day}-{mv.pair}", f"{mv.to_day}-{mv.to_pair}", mv.to_room_id)
+        for mv in moves
+    ]
 
 
 def _crits(breakdown: dict) -> list[s.Crit]:  # type: ignore[type-arg]
@@ -509,10 +512,7 @@ def variant_rebuild(request: HttpRequest, variant_id: int, body: s.RebuildIn):  
         "timetable.add_solverun",
     )
     variant = _variant(variant_id)
-    moves = [
-        LessonMove(mv.item_id, Week(mv.week), f"{mv.day}-{mv.pair}", f"{mv.to_day}-{mv.to_pair}", mv.to_room_id)
-        for mv in body.moves
-    ]
+    moves = _lesson_moves(body.moves)
     try:
         with transaction.atomic():
             run = rebuild_variant(
@@ -554,19 +554,17 @@ def variant_check(request: HttpRequest, variant_id: int, body: s.CheckIn):  # ty
     profile = scoring_profile(v)
     base = validate(problem, sched, profile)
     assignments = copy.copy(sched.assignments)
-    for mv in body.moves:
-        key = (str(mv.item_id), _week(mv.week), f"{mv.day}-{mv.pair}")
+    moves = _lesson_moves(body.moves)
+    for mv in moves:
+        key = (str(mv.item_id), mv.week, mv.source)
         idx = next((i for i, a in enumerate(assignments) if (a.item_id, a.week, a.slot_id) == key), None)
         if idx is None:
-            raise HttpError(
-                400, f"В варианте нет занятия: элемент {mv.item_id}, {mv.week}, день {mv.day}, пара {mv.pair}"
-            )
+            raise HttpError(400, f"В варианте нет занятия: элемент {mv.item_id}, {mv.week}, слот {mv.source}")
         a = assignments[idx]
-        room = str(mv.to_room_id) if mv.to_room_id else a.room_id
-        assignments[idx] = Assignment(
-            a.item_id, a.week, f"{mv.to_day}-{mv.to_pair}", room, a.teacher_remote, a.online_fallback
-        )
-    rep = validate(problem, Schedule(assignments, meta=sched.meta), profile) if body.moves else base
+        room = str(mv.room_id) if mv.room_id else a.room_id
+        assignments[idx] = Assignment(a.item_id, a.week, mv.target, room, a.teacher_remote, a.online_fallback)
+    rep = validate(problem, Schedule(assignments, meta=sched.meta), profile) if moves else base
+    rep.hard.extend(merge_move_conflicts(problem, moves))
     # Срезы недель включают границы сценария, согласия берём на момент проверки.
     timeline = copy.copy(snapshot)
     timeline.gap_limits = problem.gap_limits
