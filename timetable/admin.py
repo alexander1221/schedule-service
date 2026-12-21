@@ -1291,8 +1291,8 @@ class WorkloadItemAdmin(SemesterScopedChoicesMixin, admin.ModelAdmin):
         n = sum(len(cl) for cl in clusters)
         messages.success(
             request,
-            f"Разрешено потоков: {len(clusters)} (элементов: {n}). Решатель объединит "
-            f"группы, если это выгодно; в табель часы идут по каждой группе.",
+            f"Наборов: {len(clusters)} (элементов: {n}). В каждом решатель может объединить две группы. "
+            "В табель часы идут по каждой группе.",
         )
         skipped = queryset.count() - n
         if skipped:

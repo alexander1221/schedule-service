@@ -25,7 +25,7 @@ from collections.abc import Iterable
 from dataclasses import dataclass, field
 from enum import StrEnum
 from functools import cached_property
-from itertools import pairwise, product
+from itertools import combinations, pairwise, product
 
 from .constraints import FIRST_LATER_WEEK, VISIT_BASELINE, VISIT_FLOOR, VISIT_MINIMUM
 from .teacher_limits import MIN_DAY, TeacherAllowance, TeacherLimits
@@ -372,6 +372,20 @@ class WorkloadItem:
     def accepts_type(self, type_id: str) -> bool:
         return room_type_allowed(self.room_type_id, type_id, self.pc_policy)
 
+    def merge_key(self) -> tuple[object, ...]:
+        """Общие свойства набора кандидатов. Конкретный кабинет проверяется для выбранной пары."""
+        return (
+            self.discipline_id,
+            tuple(sorted(self.teacher_ids)),
+            self.pairs_per_cycle,
+            self.format,
+            self.room_type_id,
+            self.week_pattern,
+            self.double,
+            self.teacher_in_room,
+            self.pavilion,
+        )
+
     @property
     def is_alt_week(self) -> bool:
         return self.week_pattern is WeekPattern.ALT_WEEK
@@ -396,10 +410,7 @@ class WorkloadItem:
 
 @dataclass
 class Merge:
-    """Допустимое объединение: решатель МОЖЕТ свести элементы в одно занятие (со штрафом).
-
-    Сейчас объединение «всё или ничего» для всего набора.
-    """
+    """Набор кандидатов. На весь цикл можно выбрать одну пару групп или оставить все отдельно."""
 
     id: str
     item_ids: list[str]
@@ -599,6 +610,21 @@ class Problem:
     @cached_property
     def merge_of_item(self) -> dict[str, Merge]:
         return {iid: m for m in self.merges for iid in m.item_ids}
+
+    def merge_pairs(self, merge: Merge) -> Iterable[tuple[WorkloadItem, WorkloadItem]]:
+        """Закрепление исключает только его владельца. Явные потоки и подгруппы не расширяем."""
+        pinned = {pin.item_id for pin in self.pins}
+        candidates = []
+        for iid in merge.item_ids:
+            if iid in pinned or iid in self.block_of_item:
+                continue
+            it = self.item_by_id.get(iid)
+            if it and len(it.group_ids) == 1 and not it.subgroup_ids:
+                candidates.append(it)
+        for a, b in combinations(candidates, 2):
+            ga, gb = self.group_by_id[a.group_ids[0]], self.group_by_id[b.group_ids[0]]
+            if ga.id != gb.id and ga.course == gb.course and a.merge_key() == b.merge_key():
+                yield a, b
 
     @cached_property
     def active_rooms(self) -> list[Room]:

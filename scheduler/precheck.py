@@ -9,7 +9,7 @@
 from __future__ import annotations
 
 import itertools
-from collections import defaultdict
+from collections import Counter, defaultdict
 from dataclasses import dataclass, field, replace
 from typing import Any
 
@@ -203,6 +203,10 @@ def precheck(p: Problem) -> list[Finding]:
             if iid not in p.item_by_id:
                 err("bad_ref", f"Блок «{b.name}»: неизвестный элемент {iid}")
                 broken.add(iid)
+    for m in p.merges:
+        for iid in m.item_ids:
+            if iid not in p.item_by_id:
+                err("bad_ref", f"Объединение {m.id}: неизвестный элемент {iid}")
     if out:
         return out  # дальше без целостных ссылок проверять бессмысленно
 
@@ -292,42 +296,51 @@ def precheck(p: Problem) -> list[Finding]:
         if any(it.id in p.merge_of_item for it in b_items):
             err("block_merge", f"Блок «{b.name}»: элементы блока не могут входить в допустимое объединение")
 
+    # ---------------------------------------------------- нагрузка преподавателей до объединений
+    load_t: dict[str, int] = defaultdict(int)
+    onsite_load: dict[str, int] = defaultdict(int)
+    for it in items:
+        for t in it.teacher_ids:
+            load_t[t] += it.pairs_per_cycle
+            if it.format is Format.IN_PERSON and not it.allow_online:
+                onsite_load[t] += it.pairs_per_cycle
+
     # ---------------------------------------------------- объединения
-    joinable: set[str] = set()
+    joinable: dict[str, list[tuple[str, str]]] = {}
+    room_pairs: dict[str, list[tuple[str, str]]] = {}
     for m in p.merges:
-        ms = [p.item_by_id[i] for i in m.item_ids if i in p.item_by_id]
+        ms = [p.item_by_id[i] for i in m.item_ids]
         if len(ms) < 2:
             err("merge_small", f"Объединение {m.id}: нужно минимум два элемента")
             continue
-        keys = {
-            (
-                it.discipline_id,
-                tuple(sorted(it.teacher_ids)),
-                it.pairs_per_cycle,
-                it.format,
-                it.room_type_id,
-                it.week_pattern,
-                it.double,
-                it.teacher_in_room,
-                it.pavilion,
-            )
-            for it in ms
-        }
-        if len(keys) > 1:
+        if len({it.merge_key() for it in ms}) > 1:
             err(
                 "merge_mismatch",
                 f"Объединение {m.id}: у элементов должны совпадать дисциплина, преподаватель, "
                 f"число пар, формат, тип аудитории, павильон и схема недель",
             )
             continue
-        if ms[0].needs_room and not p.eligible_rooms(ms):
+        pairs = list(p.merge_pairs(m))
+        if not pairs:
+            continue
+        # Доступность времени проверяем независимо от ресурсов аудиторий.
+        joinable[m.id] = [(a.id, b.id) for a, b in pairs]
+        # У всех кандидатов одни преподаватели и число пар. Выиграть можно одну строку.
+        member = ms[0]
+        onsite_pair = any(not a.allow_online and not b.allow_online for a, b in pairs)
+        for t in member.teacher_ids:
+            load_t[t] -= member.pairs_per_cycle
+            if member.format is Format.IN_PERSON and onsite_pair:
+                onsite_load[t] -= member.pairs_per_cycle
+        if not member.needs_room:
+            continue
+        room_pairs[m.id] = [(a.id, b.id) for a, b in pairs if p.eligible_rooms([a, b])]
+        if not room_pairs[m.id] and not any(a.allow_online and b.allow_online for a, b in pairs):
             warn(
                 "merge_room",
-                f"Объединение {m.id}: объединённому занятию на {p.room_need(ms)} мест нет подходящей аудитории "
+                f"Объединение {m.id}: ни для одной пары групп нет подходящей аудитории "
                 f"({'вместимость, ' if p.policy.check_capacity else ''}тип, оборудование) — объединение невозможно",
             )
-        elif ms[0].needs_room:
-            joinable.add(m.id)
     seen_m: dict[str, str] = {}
     for m in p.merges:
         for i in m.item_ids:
@@ -336,19 +349,6 @@ def precheck(p: Problem) -> list[Finding]:
             seen_m[i] = m.id
 
     # ---------------------------------------------------- преподаватели
-    load_t: dict[str, int] = defaultdict(int)
-    onsite_load: dict[str, int] = defaultdict(int)
-    counted_merge: set[str] = set()
-    for it in items:
-        m = p.merge_of_item.get(it.id)
-        if m:  # нижняя оценка: объединение считаем один раз
-            if m.id in counted_merge:
-                continue
-            counted_merge.add(m.id)
-        for t in it.teacher_ids:
-            load_t[t] += it.pairs_per_cycle
-            if it.format is Format.IN_PERSON and not it.allow_online:
-                onsite_load[t] += it.pairs_per_cycle
     for t in p.teachers:
         load = load_t.get(t.id, 0)
         if not load:
@@ -511,27 +511,27 @@ def precheck(p: Problem) -> list[Finding]:
                 )
 
     if not has_errors(out) or any(f.code in {"teacher_capacity", "group_capacity"} for f in out):
-        out.extend(_joint_capacity(p, allowed))
+        out.extend(_joint_capacity(p, allowed, joinable))
 
     # ---------------------------------------------------- аудитории в целом
     # для каждого «набора подходящих аудиторий» S: занятий, которым годятся только аудитории из S,
     # за цикл не больше, чем |S| аудиторий × слоты × 2 недели (минус занятые не нами слоты)
     sets: dict[frozenset[str], int] = defaultdict(int)
-    shared: dict[str, list[tuple[frozenset[str], int]]] = defaultdict(list)
+    room_sets: dict[str, frozenset[str]] = {}
     for it in items:
         if it.needs_room and not it.allow_online:
             rs = frozenset(r.id for r in p.eligible_rooms([it]))
             if rs:
-                merge = p.merge_of_item.get(it.id)
-                if merge and merge.id in joinable:
-                    shared[merge.id].append((rs, it.pairs_per_cycle))
-                    sets.setdefault(rs, 0)
-                else:
-                    sets[rs] += it.pairs_per_cycle
+                room_sets[it.id] = rs
+                sets[rs] += it.pairs_per_cycle
     for S in sets:
         demand = sum(d for rs, d in sets.items() if rs <= S)
-        # Для каждого S берём нижнюю оценку по потоку: один кабинет на совместную пару.
-        demand += sum(max((d for rs, d in group if rs <= S), default=0) for group in shared.values())
+        # Вычитаем один кабинет только если обе строки пары уже учтены в спросе на S.
+        for pairs in room_pairs.values():
+            for a, b in pairs:
+                if a in room_sets and b in room_sets and room_sets[a] <= S and room_sets[b] <= S:
+                    demand -= p.item_by_id[a].pairs_per_cycle
+                    break
         supply = sum(2 * sum(1 for sl in slots if p.room_free(p.room_by_id[r], sl.id, late_ok=True)) for r in S)
         if demand > supply:
             names = ", ".join(sorted(p.room_by_id[r].name for r in S)[:6]) + ("…" if len(S) > 6 else "")
@@ -596,7 +596,9 @@ def precheck(p: Problem) -> list[Finding]:
     return out
 
 
-def _joint_capacity(p: Problem, allowed: dict[str, list[Slot]]) -> list[Finding]:
+def _joint_capacity(
+    p: Problem, allowed: dict[str, list[Slot]], joinable: dict[str, list[tuple[str, str]]]
+) -> list[Finding]:
     """Необходимое условие в первые две недели, когда пересекаются короткие курсы."""
     demands: dict[str, list[list[str]]] = {}
     for it in p.items:
@@ -615,35 +617,40 @@ def _joint_capacity(p: Problem, allowed: dict[str, list[Slot]]) -> list[Finding]
 
     findings: list[Finding] = []
 
+    def required_slots(rows: list[WorkloadItem]) -> int:
+        # В каждом наборе одна пара может делить слот. Считаем только вхождения
+        # внутри проверяемого множества, в том числе для свидетельства Холла.
+        counts = Counter(it.id for it in rows)
+        saved = sum(max(min(counts[a], counts[b]) for a, b in pairs) for pairs in joinable.values())
+        return len(rows) - saved
+
     def check(who: str, items: list[WorkloadItem]) -> None:
         options: list[list[str]] = []
         owners: list[WorkloadItem] = []
-        seen: set[tuple[str, str]] = set()
+        seen: set[str] = set()
         for it in items:
             block = p.block_of_item.get(it.id)
-            merge = p.merge_of_item.get(it.id)
-            # Один представитель даёт нижнюю оценку и при раздельном размещении потока.
-            key = None
             if block:
-                key = ("block", block.id)
-            elif merge:
-                key = ("merge", merge.id)
-            if key is not None:
-                if key in seen:
+                if block.id in seen:
                     continue
-                seen.add(key)
+                seen.add(block.id)
             options.extend(demands[it.id])
             owners.extend([it] * len(demands[it.id]))
         match = max_matching(options, all_deficits=True)
         if not match.perfect:
             # Свидетельство Холла может быть меньше всей нагрузки участника.
-            subset = {owners[i].id: owners[i] for i in match.deficient}
+            conflict = [owners[i] for i in match.deficient]
+            need, available = required_slots(conflict), len(match.neighbourhood)
+            deficit = need - available
+            if deficit <= 0:
+                return
+            required = required_slots(owners)
+            capacity = required - deficit
+            subset = {it.id: it for it in conflict}
             blocks = {b.id: b.name for it in subset.values() if (b := p.block_of_item.get(it.id))}
             names = list(blocks.values()) + [_iname(p, it) for it in subset.values() if it.id not in p.block_of_item]
-            need, available = len(match.deficient), len(match.neighbourhood)
-            deficit = len(options) - match.size
             message = (
-                f"{who}, недели 1–2: требуется {len(options)} пар, можно разместить максимум {match.size}. "
+                f"{who}, недели 1–2: требуется {required} пар, можно разместить максимум {capacity}. "
                 f"Дефицит слотов — {deficit}. В конфликте: {', '.join(names)}. "
                 f"Для этих занятий требуется {need} слотов, доступно {available}."
             )
@@ -655,8 +662,8 @@ def _joint_capacity(p: Problem, allowed: dict[str, list[Slot]]) -> list[Finding]
                     {
                         "participant": who,
                         "weeks": [1, 2],
-                        "required": len(options),
-                        "available": match.size,
+                        "required": required,
+                        "available": capacity,
                         "deficit": deficit,
                         "witness": {
                             "blocks": blocks,
@@ -742,7 +749,7 @@ def _candidates(p: Problem, out: list[Finding]) -> None:
                 "info",
                 "stream_candidate",
                 f"«{disc}» ({teachers}): {groups} — одна дисциплина курса, те же часы и преподаватель — "
-                f"можно разрешить поток (одна пара на все группы)",
+                f"можно разрешить выбор двух групп для совместного занятия",
             )
         )
     by_teacher: dict[str, list[WorkloadItem]] = defaultdict(list)

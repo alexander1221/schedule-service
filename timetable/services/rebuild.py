@@ -1,13 +1,14 @@
 """Атомарный перенос закреплений и постановка пересборки в очередь."""
 
-from collections import Counter
+from collections import Counter, defaultdict
 from dataclasses import dataclass
 from typing import Any
 
 from django.db import transaction
 
-from scheduler.domain import Week, weeks_of
+from scheduler.domain import Problem, Week, weeks_of
 from scheduler.pavilion import conflicts
+from scheduler.validator import Violation
 
 from .. import models as m
 from .problem import build_problem
@@ -26,6 +27,39 @@ class LessonMove:
     source: str
     target: str
     room_id: int | None = None
+
+
+def merge_move_conflicts(problem: Problem, moves: list[LessonMove]) -> list[Violation]:
+    """Два закрепления в одно время исключат обоих участников из автоматического объединения."""
+    targets: dict[tuple[str, Week, str], set[str]] = defaultdict(set)
+    released: set[tuple[str, Week, str]] = set()
+    for mv in moves:
+        iid = str(mv.item_id)
+        if merge := problem.merge_of_item.get(iid):
+            for week in weeks_of(mv.week):
+                released.add((iid, week, mv.source))
+                targets[merge.id, week, mv.target].add(iid)
+    if not targets:
+        return []
+    # Учитываем сохраняемые закрепления только в затронутых слотах и неделях.
+    for pin in problem.pins:
+        if merge := problem.merge_of_item.get(pin.item_id):
+            for week in weeks_of(pin.week):
+                key = (merge.id, week, pin.slot_id)
+                if key in targets and (pin.item_id, week, pin.slot_id) not in released:
+                    targets[key].add(pin.item_id)
+    return [
+        Violation(
+            "merge_pin",
+            "Нельзя закрепить участников автоматического объединения на одно время. "
+            "Выберите разные слоты или оформите постоянный поток в нагрузке.",
+            slot,
+            week.value,
+            tuple(sorted(ids)),
+        )
+        for (_, week, slot), ids in targets.items()
+        if len(ids) > 1
+    ]
 
 
 @transaction.atomic
@@ -80,6 +114,9 @@ def rebuild_variant(
             occupied[(a.item_id, week, mv.target if mv else a.slot_id)] += 1
     if any(n > 1 for n in occupied.values()):
         raise RebuildError("Две пары одного элемента нагрузки перенесены в одно время")
+
+    if violations := merge_move_conflicts(problem, moves):
+        raise RebuildError(violations[0].message)
 
     run = enqueue(
         sem,

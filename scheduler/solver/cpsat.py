@@ -43,7 +43,6 @@ from ..domain import (
     PAVILION_DAY,
     Assignment,
     Format,
-    Merge,
     Problem,
     Schedule,
     Slot,
@@ -114,9 +113,9 @@ class Unit:
     heavy: bool
     double: bool
     allowed: list[Slot]
-    merge: Merge | None = None  # для объединённой единицы и её членов
     is_merged: bool = False
     block: SyncBlock | None = None
+    active: Expr = 1  # единица размещается целиком либо уступает место альтернативе
     alt: bool = False  # «через неделю»: все пары в одну неделю цикла, парами подряд
     onsite: bool = True  # преподаватель на площадке (очно или дистант из аудитории)
     #: Есть ли онлайн-часть: у смешанного блока (одна подгруппа онлайн, остальные очно) группа
@@ -128,6 +127,9 @@ class Unit:
     b: dict[tuple[str, Week], Lit] = field(default_factory=dict)
     o: dict[tuple[str, Week], Expr] = field(default_factory=dict)
     fallback: dict[tuple[str, str, Week], Lit] = field(default_factory=dict)
+
+    def occurrence(self, sid: str, week: Week) -> Lit | None:
+        return self.w.get(sid) if week is Week.BOTH else self.b.get((sid, week))
 
     def attending(self, it: WorkloadItem, sid: str, k: Week) -> Expr:
         return self.o[sid, k] - self.fallback.get((it.id, sid, k), 0)
@@ -161,7 +163,6 @@ class CpSatSolver:
                 diagnostics=[f.message for f in findings if f.level == "error"],
             )
         result = SolveResult(Status.UNKNOWN, precheck=findings)
-        previous: list[list[tuple[str, str, Week]]] = []
         # отсечения этапа 2 верны для задачи целиком — переходят и в следующие варианты
         cuts: list[frozenset[str]] = []
         nogoods: list[tuple[str, list[tuple[str, Week]]]] = []
@@ -170,8 +171,8 @@ class CpSatSolver:
             # модель строится заново: уровни лексикографии одного прогона не протекают в следующий
             b = _Builder(problem, params.profile, params.reference)
             b.build()
-            for keys in previous:
-                b.forbid_close_to(keys, params.min_diff)
+            for previous in result.variants:
+                b.forbid_close_to(previous.schedule, params.min_diff)
             for c in cuts:
                 b.add_room_cut(c)
             for sid, present in nogoods:
@@ -243,8 +244,9 @@ class CpSatSolver:
                         rep.total,
                     )
                 )
-                previous.append(builder.true_literals(solver))
                 result.status = status if v == 0 else result.status
+                if params.min_diff > len(sched.assignments):
+                    break  # даже перенос всех занятий не даст нужного отличия
                 continue
             if v == 0:
                 if st == cp_model.INFEASIBLE:
@@ -271,7 +273,7 @@ class _Builder:
         self.m = cp_model.CpModel()
         self.units: list[Unit] = []
         self.unit_of_item: dict[str, Unit] = {}
-        self.merge_var: dict[str, Lit] = {}
+        self.pairs: dict[str, list[Unit]] = defaultdict(list)  # варианты пары по элементу нагрузки
         self.online_pairs: list[Lit] = []
         self.visit_deficits: list[Expr] = []
         self.affected: list[Expr] = []
@@ -321,7 +323,6 @@ class _Builder:
         uid: str,
         items: list[WorkloadItem],
         block: SyncBlock | None = None,
-        merge: Merge | None = None,
         merged: bool = False,
     ) -> Unit:
         p = self.p
@@ -335,14 +336,18 @@ class _Builder:
             rooms = [frozenset(r.id for r in p.eligible_rooms(items))] if items[0].needs_room else []
             rooms_late = [p.late_ok(items)] if items[0].needs_room else []
             teachers = list(dict.fromkeys(t for it in items for t in it.teacher_ids))
+            left, right = items
+            other_slots = {s.id for s in self.unit_of_item[right.id].allowed}
+            allowed = [s for s in self.unit_of_item[left.id].allowed if s.id in other_slots]
+            if rooms and not (left.allow_online and right.allow_online):
+                allowed = [
+                    s for s in allowed if any(p.room_free(p.room_by_id[r], s.id, rooms_late[0]) for r in rooms[0])
+                ]
         else:
             rooms = [frozenset(r.id for r in p.eligible_rooms([it])) for it in items if it.needs_room]
             rooms_late = [it.may_end_early for it in items if it.needs_room]
             teachers = [t for it in items for t in it.teacher_ids]
-        allowed = p.allowed_slots(items[0])
-        if merged:
-            ids = set.intersection(*({s.id for s in p.allowed_slots(it)} for it in items))
-            allowed = [s for s in p.slots if s.id in ids]
+            allowed = p.allowed_slots(items[0])
         return Unit(
             uid,
             items,
@@ -356,7 +361,6 @@ class _Builder:
             any(p.is_heavy(it) for it in items),
             any(it.double for it in items),
             allowed,
-            merge,
             merged,
             block,
             alt=any(it.is_alt_week for it in items),
@@ -364,10 +368,6 @@ class _Builder:
             any_online=any(it.format is Format.ONLINE or it.allow_online for it in items),
             rooms_late=rooms_late,
         )
-
-    @property
-    def unit_by_id(self) -> dict[str, Unit]:
-        return {u.id: u for u in self.units}
 
     def _units(self) -> None:
         p = self.p
@@ -379,12 +379,26 @@ class _Builder:
         for it in p.items:
             if it.id in p.block_of_item:
                 continue
-            u = self._make_unit(f"item:{it.id}", [it], merge=p.merge_of_item.get(it.id))
+            u = self._make_unit(f"item:{it.id}", [it])
             self.units.append(u)
             self.unit_of_item[it.id] = u
         for mg in p.merges:
-            items = [p.item_by_id[i] for i in mg.item_ids]
-            self.units.append(self._make_unit(f"merge:{mg.id}", items, merge=mg, merged=True))
+            choices = []
+            for index, (a, b) in enumerate(p.merge_pairs(mg)):
+                pair = self._make_unit(f"merge:{index}:{mg.id}", [a, b], merged=True)
+                if not pair.allowed:
+                    continue
+                pair.active = self.m.new_bool_var(pair.id)
+                self.units.append(pair)
+                self.pairs[a.id].append(pair)
+                self.pairs[b.id].append(pair)
+                choices.append(pair.active)
+            if choices:
+                self.m.add_at_most_one(choices)
+                self.crit[Crit.MERGE_USED].extend(choices)
+        # Выбор пары заменяет только две одиночные единицы, сразу для всех вхождений цикла.
+        for iid, pairs in self.pairs.items():
+            self.unit_of_item[iid].active = 1 - sum(pair.active for pair in pairs)
 
     def _name(self, u: Unit) -> str:
         p = self.p
@@ -399,13 +413,6 @@ class _Builder:
     def build(self) -> None:
         p, m = self.p, self.m
         self._units()
-        pinned_merge_members = {pin.item_id for pin in p.pins if pin.item_id in p.merge_of_item}
-        for mg in p.merges:
-            mv = m.new_bool_var(f"merge[{mg.id}]")
-            self.merge_var[mg.id] = mv
-            if set(mg.item_ids) & pinned_merge_members:
-                m.add(mv == 0)  # закрепление члена объединения = объединять нельзя
-            self.crit[Crit.MERGE_USED].append(mv)
 
         for u in self.units:
             wc, bc = u.items[0].weekly_count, u.items[0].blink_count
@@ -426,13 +433,7 @@ class _Builder:
             self._choose_format(u)
             # количество вхождений (с учётом альтернативы «объединено / раздельно»)
             lit = self._assume(u.id, f"разместить {self._name(u)} — {u.n} пар за цикл")
-            if u.is_merged:
-                assert u.merge is not None
-                active: Expr = self.merge_var[u.merge.id]
-            elif u.merge is not None:
-                active = 1 - self.merge_var[u.merge.id]
-            else:
-                active = 1
+            active = u.active
             if wc:
                 self._add(m.add(sum(u.w.values()) == wc * active), lit)
             if bc and u.alt:
@@ -1122,11 +1123,14 @@ class _Builder:
         """Запрет конкретного сочетания занятий в слоте (редкий случай: по неделям аудиторий
         хватает, но еженедельное занятие не может занять одну аудиторию обе недели)."""
         lits = []
+        members = set(present)
         for iid, wk in present:
-            u = self.unit_of_item.get(iid)
-            if u is None:
-                continue
-            var = u.w.get(sid) if wk is Week.BOTH else u.b.get((sid, wk))
+            # В этапе 2 одна пара представлена двумя назначениями в том же слоте.
+            u = next(
+                (pair for pair in self.pairs.get(iid, []) if all((it.id, wk) in members for it in pair.items)),
+                self.unit_of_item[iid],
+            )
+            var = u.occurrence(sid, wk)
             if var is not None:
                 parity = Week.ODD if wk is Week.BOTH else wk
                 remote = u.fallback.get((iid, sid, parity))
@@ -1144,57 +1148,44 @@ class _Builder:
 
     # ------------------------------------------------------------ пересборка
 
+    def _kept(self, a: Assignment) -> Expr:
+        """Сохранилось ли назначение строки в слоте и неделе, независимо от партнёра и кабинета."""
+        choices = [self.unit_of_item[a.item_id], *self.pairs.get(a.item_id, [])]
+        return sum(v for u in choices if (v := u.occurrence(a.slot_id, a.week)) is not None)
+
     def _reference(self) -> None:
         if self.reference is None:
             return
-        # Допустимые объединения, которые в эталоне использованы (все элементы набора стоят
-        # вместе в каждом вхождении), отображаются на объединённую единицу, а не на члены:
-        # иначе фиксация эталона требовала бы двух занятий одного преподавателя в одном слоте.
+        # Подсказываем фактическую пару эталона. Изменения считаем по каждому элементу:
+        # смена партнёра сама по себе не означает переноса занятия.
         by_item: dict[str, set[tuple[Week, str]]] = defaultdict(set)
         for a in self.reference.assignments:
             by_item[a.item_id].add((a.week, a.slot_id))
         merged_unit: dict[str, Unit] = {}
-        for mg in self.p.merges:
-            pats = [by_item.get(i, set()) for i in mg.item_ids]
-            if pats[0] and all(pt == pats[0] for pt in pats):
-                mu = self.unit_by_id[f"merge:{mg.id}"]
-                for i in mg.item_ids:
-                    merged_unit[i] = mu
-                self.m.add_hint(self.merge_var[mg.id], 1)
-            elif mg.id in self.merge_var:
-                self.m.add_hint(self.merge_var[mg.id], 0)
+        for pair in self.units:
+            if not pair.is_merged:
+                continue
+            left, right = pair.items
+            together = bool(by_item[left.id]) and by_item[left.id] == by_item[right.id]
+            self.m.add_hint(pair.active, int(together))
+            if together:
+                merged_unit[left.id] = merged_unit[right.id] = pair
         hinted: set[int] = set()  # одна переменная — одна подсказка (повтор делает модель некорректной)
         for a in self.reference.assignments:
-            u = merged_unit.get(a.item_id) or self.unit_of_item.get(a.item_id)
-            if u is None:
+            unit = self.unit_of_item.get(a.item_id)
+            if unit is None:
                 self.crit[Crit.CHANGES].append(1)
                 continue
-            var = u.w.get(a.slot_id) if a.week is Week.BOTH else u.b.get((a.slot_id, a.week))
-            if var is None:
-                self.crit[Crit.CHANGES].append(1)
-            else:
-                self.crit[Crit.CHANGES].append(1 - var)
-                if var.index not in hinted:
-                    hinted.add(var.index)
-                    self.m.add_hint(var, 1)
+            self.crit[Crit.CHANGES].append(1 - self._kept(a))
+            var = merged_unit.get(a.item_id, unit).occurrence(a.slot_id, a.week)
+            if var is not None and var.index not in hinted:
+                hinted.add(var.index)
+                self.m.add_hint(var, 1)
 
-    def forbid_close_to(self, keys: list[tuple[str, str, Week]], k: int) -> None:
-        """Вариант должен отличаться от прежнего минимум на k назначений."""
-        lits: list[Expr] = []
-        for uid, sid, wk in keys:
-            u = self.unit_by_id[uid]
-            var = u.w.get(sid) if wk is Week.BOTH else u.b.get((sid, wk))
-            if var is not None:
-                lits.append(var)
-        k = max(1, min(k, len(keys)))
-        self.m.add(sum(lits) <= len(keys) - k)
-
-    def true_literals(self, solver: cp_model.CpSolver) -> list[tuple[str, str, Week]]:
-        out: list[tuple[str, str, Week]] = []
-        for u in self.units:
-            out += [(u.id, sid, Week.BOTH) for sid, v in u.w.items() if solver.value(v)]
-            out += [(u.id, sid, k) for (sid, k), v in u.b.items() if solver.value(v)]
-        return out
+    def forbid_close_to(self, previous: Schedule, k: int) -> None:
+        """Сравниваем назначения каждой строки, в том числе у участников объединений и блоков."""
+        kept = sum(self._kept(a) for a in previous.assignments)
+        self.m.add(kept <= len(previous.assignments) - max(1, k))
 
     # ------------------------------------------------------------ целевая функция и запуск
 

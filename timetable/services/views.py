@@ -4,6 +4,7 @@
 
 from __future__ import annotations
 
+from collections import Counter
 from dataclasses import dataclass, field
 
 from scheduler.domain import CYCLE_WEEKS, DAY_NAMES, Format, Problem, Schedule, Week, weeks_of
@@ -54,6 +55,14 @@ def _matches(p: Problem, item_id: str, room_id: str | None, by: str, key: str) -
 def grid(p: Problem, s: Schedule, by: str, key: str, week: Week, week_number: int | None = None) -> list[GridRow]:
     if week_number is not None:
         week = p.week_parity(week_number)
+    # В сетке отдельной группы партнёр не виден. Подсчитываем участников до фильтрации.
+    shared = Counter(
+        (mg.id, a.slot_id, a.room_id)
+        for a in s.assignments
+        if (mg := p.merge_of_item.get(a.item_id))
+        and week in weeks_of(a.week)
+        and (week_number is None or p.active_in_week(p.item_by_id[a.item_id], week_number))
+    )
     cells: dict[str, list[Entry]] = {}
     for a in s.assignments:
         if week not in weeks_of(a.week) or not _matches(p, a.item_id, a.room_id, by, key):
@@ -67,7 +76,8 @@ def grid(p: Problem, s: Schedule, by: str, key: str, week: Week, week_number: in
             marks.append(f"до конца недели {duration}")
         if a.week is not Week.BOTH:
             marks.append("через неделю" if it.is_alt_week else "мигающая")
-        if len(it.group_ids) > 1 or it.id in p.merge_of_item:
+        merge = p.merge_of_item.get(it.id)
+        if len(it.group_ids) > 1 or (merge and shared[merge.id, a.slot_id, a.room_id] > 1):
             marks.append("поток")
         if a.online_fallback:
             marks.append("онлайн (вместо очного)")
