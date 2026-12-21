@@ -974,6 +974,7 @@ def stream_key_db(it: m.WorkloadItem) -> tuple[Any, ...] | None:
         it.room_type_id,
         tuple(sorted(e.pk for e in it.required_equipment.all())),
         it.required_room_id,
+        it.pavilion,
         it.pc_policy,
         it.department,
     )
@@ -1151,6 +1152,7 @@ class WorkloadItemAdmin(SemesterScopedChoicesMixin, admin.ModelAdmin):
                     "room_type",
                     "required_equipment",
                     "required_room",
+                    "pavilion",
                     "pc_policy",
                     "department",
                     "planning",

@@ -341,17 +341,25 @@ def test_room_rules_round_trip_and_old_sheet():
     from timetable.services.problem import import_problem
 
     p = tiny()
-    add_item(p, "x", department="Кино", pc_policy="prefer_without", required_room_id="r1")
+    add_item(p, "x", pavilion=True, department="Кино", pc_policy="prefer_without", required_room_id="r1")
     sem, ids = import_problem(p, "Кабинет")
     wb = _wb(export_workload(sem))
     sheet = wb[SHEET]
-    sem.items.update(department="", pc_policy="any", required_room=None)
+    sem.items.update(pavilion=False, department="", pc_policy="any", required_room=None)
     for old in (False, True):
         if old:
-            for field in ("department", "pc_policy", "required_room"):
+            for field in ("pavilion", "department", "pc_policy", "required_room"):
                 sheet.delete_cols(_col(sheet, field))
         result = import_workload(sem, _save(wb), dry_run=False)
         assert result.ok, result.errors
         item = sem.items.get()
+        assert item.pavilion and build_problem(sem).items[0].pavilion
         assert item.department == "Кино" and item.pc_policy == "prefer_without"
         assert item.required_room_id == ids.rooms["r1"]
+    wb = _wb(export_workload(sem))
+    sheet = wb[SHEET]
+    cell = sheet.cell(2, _col(sheet, "pavilion"))
+    for value, expected in [(None, True), ("нет", False)]:
+        cell.value = value
+        assert import_workload(sem, _save(wb), dry_run=False).ok
+        assert sem.items.get().pavilion is expected

@@ -60,7 +60,9 @@ def main(argv: list[str] | None = None) -> int:
     change = commands.add_parser("set-room-rule", help="Заменить правила аудитории занятия")
     change.add_argument("semester", type=int)
     change.add_argument("item", type=int)
-    change.add_argument("rule", help="JSON с required_room_id, pc_policy и department")
+    change.add_argument(
+        "rule", help="JSON с required_room_id, pc_policy, department и необязательным pavilion (true/false)"
+    )
     rules = commands.add_parser("teacher-rules", help="Правила преподавателя и пределы отступлений")
     rules.add_argument("semester", type=int)
     rules.add_argument("teacher", type=int)

@@ -25,6 +25,7 @@ test.runIf(endpoint)("открыть сценарий агента, измени
     click("Аудитории и оборудование занятий");
     click("Загрузить занятия");
     change(await screen.findByLabelText("Занятие семестра"), process.env.TEST_ITEM);
+    expect(screen.getByLabelText("Павильон по средам").checked).toBe(true);
     expect(screen.getByLabelText("Кафедра занятия").value).toBe("Кино");
     expect(screen.getByLabelText("Аудитории с ПК").value).toBe("forbid");
     const room = screen.getByLabelText("Обязательная аудитория");
@@ -33,6 +34,7 @@ test.runIf(endpoint)("открыть сценарий агента, измени
     await waitFor(() => expect(fail).toHaveBeenCalledWith(expect.objectContaining({status:400})));
     fail.mockClear();
     change(room, process.env.TEST_PLAIN);
+    fireEvent.click(screen.getByLabelText("Павильон по средам"));
     click("Сохранить правила аудитории");
     await screen.findByText("Правила занятия сохранены.");
     editor.unmount();

@@ -42,6 +42,7 @@ export function RoomRules({semester, editable, fail}: Props) {
       try {
         const updated = await api.setRoomRule(semester, item.id, {
           required_room_id: Number(data.get("room")) || null,
+          pavilion: data.has("pavilion"),
           pc_policy: data.get("policy") as typeof item.pc_policy,
           department: String(data.get("department")).trim(),
         });
@@ -66,6 +67,9 @@ export function RoomRules({semester, editable, fail}: Props) {
           <option value="forbid">Запретить</option>
           <option value="prefer_without">Предпочесть без ПК</option>
         </select></label>
+        <label><input type="checkbox" name="pavilion" defaultChecked={item.pavilion} />
+          Павильон по средам</label>
+        <p>Только очно. В среду съёмки у каждой участвующей группы запрещены другие пары, включая онлайн.</p>
         <label>Кафедра занятия <input name="department" maxLength={100} defaultValue={item.department}
           placeholder={item.inherited_department || "Из дисциплины"} /></label>
         <p>Если кабинет занят, решатель подберёт другое время. При предпочтении без ПК лекцию можно поставить в компьютерный класс со штрафом.</p>

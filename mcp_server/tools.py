@@ -199,11 +199,17 @@ def make_tools(api: ApiClient) -> list[ToolSpec]:
         required_room_id: int | None,
         pc_policy: Literal["any", "forbid", "prefer_without"],
         department: str,
+        pavilion: bool | None = None,
     ) -> str:
-        """Заменить правила занятия. null снимает обязательный кабинет, пустая кафедра наследуется от дисциплины."""
+        """Правила занятия. pavilion=True выделяет среду группе, False снимает отметку, пропуск сохраняет её."""
         data = api.patch(
             f"/semesters/{semester_id}/room-rules/{item_id}",
-            {"required_room_id": required_room_id, "pc_policy": pc_policy, "department": department},
+            {
+                "required_room_id": required_room_id,
+                "pc_policy": pc_policy,
+                "department": department,
+                **({"pavilion": pavilion} if pavilion is not None else {}),
+            },
         )
         return json.dumps(data, ensure_ascii=False)
 

@@ -7,8 +7,10 @@ from typing import Any
 from django.db import transaction
 
 from scheduler.domain import Week, weeks_of
+from scheduler.pavilion import conflicts
 
 from .. import models as m
+from .problem import build_problem
 from .runs import enqueue
 from .variants import default_preset, load_variant
 
@@ -111,4 +113,8 @@ def rebuild_variant(
         )
         if not created and mv.room_id is not None and pin.room_id != mv.room_id:
             raise RebuildError("В целевом слоте уже закреплена другая аудитория; обновите закрепления")
+    # Решатель может сдвинуть свободные пары. Проверяем только итоговые закрепления.
+    current = build_problem(sem)
+    for _, message, *_ in conflicts(current, current.pins):
+        raise RebuildError(message)
     return run

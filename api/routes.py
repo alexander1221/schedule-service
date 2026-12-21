@@ -865,6 +865,7 @@ def _room_rule(item: m.WorkloadItem) -> s.RoomRuleOut:
         discipline=item.discipline.name,
         groups=sorted(g.name for g in item.groups.all()),
         required_room_id=item.required_room_id,
+        pavilion=item.pavilion,
         pc_policy=item.pc_policy,
         department=item.department,
         inherited_department=item.discipline.department.name if item.discipline.department else "",
@@ -906,6 +907,8 @@ def set_room_rule(request: HttpRequest, sem_id: int, item_id: int, body: s.RoomR
             raise HttpError(400, "Семестр в архиве")
         item = get_object_or_404(m.WorkloadItem.objects.select_for_update(), pk=item_id, semester=sem)
         item.required_room_id = body.required_room_id
+        if "pavilion" in body.model_fields_set:
+            item.pavilion = body.pavilion
         item.pc_policy = body.pc_policy
         item.department = body.department.strip()
         try:
@@ -913,5 +916,5 @@ def set_room_rule(request: HttpRequest, sem_id: int, item_id: int, body: s.RoomR
         except ValidationError as exc:
             raise HttpError(400, "; ".join(exc.messages)) from exc
         item.save()
-        log_change(request, item, "Изменены правила аудитории и кафедра занятия")
+        log_change(request, item, "Изменены правила занятия (аудитория, павильон, кафедра)")
         return _room_rule(item)

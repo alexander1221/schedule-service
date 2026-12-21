@@ -789,10 +789,11 @@ test("правила аудитории сохраняются для выбра
   for (const [room, policy, department] of [["7", "forbid", "Кино"], ["", "any", ""]]) {
     fireEvent.change(screen.getByLabelText("Обязательная аудитория"), {target:{value:room}});
     fireEvent.change(screen.getByLabelText("Аудитории с ПК"), {target:{value:policy}});
+    fireEvent.click(screen.getByLabelText("Павильон по средам"));
     fireEvent.change(screen.getByLabelText("Кафедра занятия"), {target:{value:department}});
     fireEvent.click(screen.getByText("Сохранить правила аудитории"));
     await screen.findByText("Правила занятия сохранены.");
     expect(calls.at(-1)).toMatchObject({method:"PATCH",url:"/api/v1/semesters/1/room-rules/42",
-      body:{required_room_id:Number(room) || null,pc_policy:policy,department}});
+      body:{required_room_id:Number(room) || null,pc_policy:policy,department,pavilion:Boolean(room)}});
   }
 });

@@ -462,6 +462,7 @@ class ScenarioHistory(ScenarioOut):
 
 
 class RoomRuleIn(Schema, extra="forbid"):
+    pavilion: bool = Field(default=False, strict=True)
     required_room_id: Annotated[int, Field(strict=True, ge=1)] | None
     pc_policy: Literal["any", "forbid", "prefer_without"]
     department: str = Field(max_length=100)
