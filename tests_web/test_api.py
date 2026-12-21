@@ -903,6 +903,64 @@ def test_scenario_reference_and_isolation(api, variant):
 
 
 @pytest.mark.django_db(transaction=True)
+def test_merge_pair_interfaces(api, dispatcher, monkeypatch, capsys, local_transport):
+    import json
+
+    from mcp_server.client import ApiClient
+    from mcp_server.service_cli import main
+    from mcp_server.tools import make_tools
+    from scheduler.domain import Merge, Pin, Week
+    from scheduler.reports import teacher_hours
+    from tests.helpers import add_item, tiny
+    from timetable.services.problem import import_problem
+    from timetable.services.variants import load_variant
+
+    p = tiny(days=[1, 2, 3, 4, 5], n_groups=3, rooms=1, room_cap=60)
+    for i in range(1, 4):
+        add_item(p, f"i{i}", groups=[f"g{i}"])
+    p.merges = [Merge("m", ["i1", "i2", "i3"])]
+    p.teachers[0].prefs = {s.id: -2 for s in p.slots if s.day != 1 or s.pair > 2}
+    p.pins = [Pin("i3", Week.BOTH, "1-2")]
+    sem, ids = import_problem(p, "Две группы из трёх")
+    session = Client()
+    session.force_login(dispatcher)
+    _, token = ApiToken.issue(dispatcher, "CLI")
+    monkeypatch.setenv("RASPISANIE_TOKEN", token)
+    tools = {t.name: t.fn for t in make_tools(ApiClient(local_transport, token))}
+    flags = ["--server", local_transport, "--json"]
+    opts = {"workers": 1, "time_limit_s": 10, "variants": 1}
+    for channel in ("session", "api", "cli", "mcp"):
+        if channel == "mcp":
+            tools["start_calculation"](sem.pk, **opts)
+        elif channel == "cli":
+            assert main([*flags, "start", str(sem.pk), "--workers", "1", "--seconds", "10", "--variants", "1"]) == 0
+        else:
+            client = session if channel == "session" else api
+            assert jpost(client, f"{API}/semesters/{sem.pk}/runs", opts).status_code == 201
+        run = sem.runs.get(status="queued")
+        call_command("solve_worker", "--once")
+        capsys.readouterr()
+        assert main([*flags, "status", str(run.pk)]) == 0
+        result = json.loads(capsys.readouterr().out)
+        assert result == session.get(f"{API}/runs/{run.pk}").json()
+        (vid,) = result["variant_ids"]
+        path = f"{API}/variants/{vid}"
+        for group, shared in (("g1", True), ("g2", True), ("g3", False)):
+            key = str(ids.groups[group])
+            grid = api.get(f"{path}/grid?by=group&key={key}&week=odd").json()
+            (entry,) = [e for row in grid["rows"] for cell in row["cells"] for e in cell]
+            assert ("поток" in entry["marks"]) == shared
+            assert ("поток" in tools["schedule"](vid, "group", key)) == shared
+        move = dict(item_id=ids.items["i3"], day=1, pair=2, to_day=1, to_pair=1)
+        report = jpost(session, f"{path}/check", {"moves": [move]}).json()
+        assert "merge_size" in {v["code"] for v in report["hard"]}
+        assert "только две группы" in tools["check_move"](vid, **move)
+        problem, schedule = load_variant(sem.variants.get(pk=vid))
+        row = teacher_hours(problem, schedule)[0]
+        assert (row.hours_actual, row.hours_tabel) == (8, 12)
+
+
+@pytest.mark.django_db(transaction=True)
 def test_scoped_teacher_interfaces(api, dispatcher, monkeypatch, capsys, local_transport):
     import json
     from pathlib import Path

@@ -186,23 +186,46 @@ def validate(
     # ------------------------------------------------ события по (неделя, слот)
     events: dict[tuple[Week, str], list[_Event]] = defaultdict(list)
     for k in CYCLE_WEEKS:
-        bucket: dict[tuple[str, str | None, str], list[str]] = defaultdict(list)
+        bucket: dict[tuple[bool, str, str | None, str], list[str]] = defaultdict(list)
         for a in good:
             if k not in weeks_of(a.week):
                 continue
             m = p.merge_of_item.get(a.item_id)
-            key = (m.id if m else "item:" + a.item_id, a.room_id, a.slot_id)
+            key = (m is not None, m.id if m else a.item_id, a.room_id, a.slot_id)
             bucket[key].append(a.item_id)
-        for (_, room, sid), iids in bucket.items():
+        for (_, _, room, sid), iids in bucket.items():
             online = all(actual_format(i, k, sid) is Format.ONLINE for i in iids)
             needs_room = any(p.item_by_id[i].needs_room and (i, k, sid) not in fallback for i in iids)
             events[(k, sid)].append(_Event(sorted(set(iids)), room, online, needs_room))
 
-    used_merges: set[str] = set()
-    for evs in events.values():
+    # Восстанавливаем выбранную пару из назначений, в том числе после ручного переноса.
+    # Один элемент с несколькими группами — явно заданный поток.
+    used_merges: dict[str, tuple[str, ...]] = {}
+    pinned = {pin.item_id for pin in p.pins}
+    for (k, sid), evs in events.items():
         for e in evs:
-            if len(e.item_ids) > 1:
-                used_merges.add(p.merge_of_item[e.item_ids[0]].id)
+            if len(e.item_ids) < 2:
+                continue
+            ids = tuple(e.item_ids)
+            merge = p.merge_of_item[ids[0]]
+            if len(ids) > 2:
+                hard(Violation("merge_size", "Автоматически можно объединить только две группы", sid, k.value, ids))
+                continue
+            if pinned.intersection(ids):
+                hard(Violation("merge_pin", "Закреплённое занятие должно идти отдельно", sid, k.value, ids))
+                continue
+            if merge.id in used_merges:
+                if ids != used_merges[merge.id]:
+                    hard(Violation("merge_pair", "В одном наборе разрешена только одна пара групп", sid, k.value, ids))
+                continue
+            used_merges[merge.id] = ids
+            if not any({a.id, b.id} == set(ids) for a, b in p.merge_pairs(merge)):
+                hard(Violation("merge_groups", "Нужны две разные группы одного курса вне потоков", sid, k.value, ids))
+            left, right = (Counter((a.week, a.slot_id, a.room_id) for a in occ[i]) for i in ids)
+            if left != right:
+                hard(
+                    Violation("merge_partial", "Перенесите вместе все занятия выбранной пары групп", sid, k.value, ids)
+                )
 
     # ------------------------------------------------ аудитории
     for (k, sid), evs in events.items():
