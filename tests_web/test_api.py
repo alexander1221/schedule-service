@@ -1491,6 +1491,7 @@ def test_room_rules_across_clients_and_moves(api, dispatcher, local_transport, m
     assert jpatch(api, path, rule).status_code == 400
 
 
+@pytest.mark.django_db(transaction=True)
 def test_pavilion_moves_and_rebuild(api):
     from scheduler.domain import Assignment, Schedule, Week
     from tests.helpers import add_item, tiny
