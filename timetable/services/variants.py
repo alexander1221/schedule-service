@@ -182,6 +182,13 @@ def run_and_save(
     progress: ProgressCallback | None = None,
     run: m.SolveRun | None = None,
 ) -> tuple[SolveResult, list[m.ScheduleVariant]]:
+    problem, result = solve_problem(sem, params, progress=progress, run=run)
+    return result, save_result(sem, params, problem, result, name_prefix=name_prefix, user=user, run=run)
+
+
+def solve_problem(
+    sem: m.Semester, params: SolveParams, *, progress: ProgressCallback | None, run: m.SolveRun | None
+) -> tuple[Problem, SolveResult]:
     problem = problem_from_dict(run.input_snapshot["source"]) if run and run.input_snapshot else build_problem(sem)
     if run and run.teacher_allowances:
         problem.teacher_allowances = [TeacherAllowance(**a) for a in run.teacher_allowances]
@@ -195,6 +202,20 @@ def run_and_save(
 
         source = replace(problem, teacher_allowances=[], visit_allowance=None)
         run.source_digest = digest(problem_to_dict(source))
+    return problem, result
+
+
+@transaction.atomic
+def save_result(
+    sem: m.Semester,
+    params: SolveParams,
+    problem: Problem,
+    result: SolveResult,
+    *,
+    name_prefix: str,
+    user: Any,
+    run: m.SolveRun | None,
+) -> list[m.ScheduleVariant]:
     saved = []
     for i, var in enumerate(result.variants, start=1):
         saved.append(
@@ -233,4 +254,4 @@ def run_and_save(
                 run=run,
             )
         )
-    return result, saved
+    return saved
