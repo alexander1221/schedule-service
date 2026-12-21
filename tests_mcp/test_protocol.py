@@ -336,7 +336,7 @@ def test_preview_preserves_zero(api_url):
 
 
 def test_room_rules_protocol(api_url):
-    rule = {"required_room_id": None, "pc_policy": "prefer_without", "department": "Кино"}
+    rule = {"required_room_id": None, "pc_policy": "prefer_without", "department": "Кино", "pavilion": True}
 
     async def body(s):
         catalog = await s.call_tool("room_rules", {"semester_id": 1})

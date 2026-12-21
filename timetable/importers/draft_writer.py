@@ -146,6 +146,7 @@ def workload_xlsx(d: Draft, items: list[DraftItem], blocks: dict[str, list[str]]
             "department": next(iter(departments)) if len(departments) == 1 else "",
             "required_room": FIXED_ROOM_EVENTS.get(it.discipline.strip().lower(), ""),
             "pc_policy": "any",
+            "pavilion": "нет",
             "id": None,
             "discipline": it.discipline,
             "kind": KIND_OUT["practice"],

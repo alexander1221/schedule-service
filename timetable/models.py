@@ -673,6 +673,7 @@ class WorkloadItem(Timestamped):
         verbose_name="обязательная аудитория",
         help_text="Время подбирается с учётом доступности этой аудитории.",
     )
+    pavilion = models.BooleanField("павильон по средам", default=False)
     pc_policy = models.CharField("аудитории с ПК", max_length=16, choices=PcPolicy.choices, default=PcPolicy.ANY)
     department = models.CharField(
         "кафедра занятия",
@@ -800,6 +801,8 @@ class WorkloadItem(Timestamped):
 
     def clean(self) -> None:
         errors: dict[str, str] = {}
+        if self.pavilion and (self.format != self.Format.IN_PERSON or self.allow_online):
+            errors["pavilion"] = "Для павильона нужен очный формат без перехода в онлайн"
         if self.required_room_id:
             if self.allow_online or (self.format == self.Format.ONLINE and not self.teacher_in_room):
                 errors["required_room"] = "Обязательная аудитория требует занятия на площадке без перехода в онлайн"

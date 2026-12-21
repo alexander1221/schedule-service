@@ -98,6 +98,7 @@ COLUMNS: dict[str, tuple[str, int, str]] = {
     "label": ("Подпись", 10, "Короткая подпись, например уровень «B1»."),
     "comment": ("Комментарий", 30, "Любой текст."),
     "required_room": ("Обязательная аудитория", 24, "Точное название кабинета без фиксации времени."),
+    "pavilion": ("Павильон", 16, "Да — только среда без других пар группы. Нет — снять отметку. Пусто — сохранить."),
     "pc_policy": ("Правило ПК", 25, "any — без ограничений, forbid — запрет, prefer_without — предпочтительно без ПК."),
     "department": ("Кафедра занятия", 20, "Пусто — кафедра дисциплины."),
 }
@@ -217,6 +218,7 @@ def export_workload(sem: m.Semester) -> bytes:
             "planning": PLANNING_OUT[it.planning],
             "teaching_weeks": it.teaching_weeks,
             "required_room": it.required_room.name if it.required_room else "",
+            "pavilion": "да" if it.pavilion else "нет",
             "pc_policy": it.pc_policy,
             "department": it.department,
             "end_early": "да" if it.may_end_early else "нет",
@@ -257,6 +259,7 @@ def export_workload(sem: m.Semester) -> bytes:
     for key, col in (
         ("kind", "A"),
         ("format", "B"),
+        ("pavilion", "D"),
         ("allow_online", "D"),
         ("room_type", "C"),
         ("double", "D"),
@@ -556,6 +559,8 @@ def _import_row(
         extra["required_room"] = lk.rooms.get(norm(title)) if title else None
         if title and not extra["required_room"]:
             err("required_room", f"Аудитория «{title}» не найдена")
+    if "pavilion" in cols and cell_str(get("pavilion")):
+        extra["pavilion"] = safe("pavilion", parse_bool)
     if "pc_policy" in cols:
         extra["pc_policy"] = cell_str(get("pc_policy")) or "any"
     if "department" in cols:
@@ -634,6 +639,7 @@ def _import_row(
                     COLUMNS[k][0]
                     for k, f in (
                         ("required_room", "required_room"),
+                        ("pavilion", "pavilion"),
                         ("pc_policy", "pc_policy"),
                         ("department", "department"),
                         ("room_type", "room_type"),
@@ -682,6 +688,7 @@ def _snapshot(it: m.WorkloadItem) -> tuple[Any, ...]:
         it.allow_online,
         it.room_type_id,
         it.required_room_id,
+        it.pavilion,
         it.pc_policy,
         it.department,
         it.headcount,

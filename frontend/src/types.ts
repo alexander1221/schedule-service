@@ -269,6 +269,7 @@ export interface ScenarioHistory extends Scenario {
 
 export interface RoomRule {
   required_room_id: number | null;
+  pavilion: boolean;
   pc_policy: "any" | "prefer_without" | "forbid";
   department: string;
 }

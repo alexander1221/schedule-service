@@ -1448,7 +1448,12 @@ def test_room_rules_across_clients_and_moves(api, dispatcher, local_transport, m
     monkeypatch.setenv("RASPISANIE_TOKEN", token)
     cli = ["--server", local_transport, "--json"]
     rule = dict(required_room_id=ids.rooms["r1"], pc_policy="forbid", department="Кино")
+    assert json.loads(tools["set_room_rule"](sem.pk, item, **rule, pavilion=True))["pavilion"]
     saved = json.loads(tools["set_room_rule"](sem.pk, item, **rule))
+    assert saved["pavilion"] and jpatch(api, path, rule).json()["pavilion"]
+    assert jpatch(api, path, {**rule, "pavilion": "false"}).status_code == 422
+    saved = jpatch(api, path, {**rule, "pavilion": False}).json()
+    assert not saved["pavilion"]
     data = api.get(catalog).json()
     assert data["items"] == [saved]
     assert saved["department"] == "Кино" and saved["inherited_department"] == "ПиУП"
@@ -1484,3 +1489,62 @@ def test_room_rules_across_clients_and_moves(api, dispatcher, local_transport, m
     sem.status = m.Semester.Status.ARCHIVED
     sem.save()
     assert jpatch(api, path, rule).status_code == 400
+
+
+def test_pavilion_moves_and_rebuild(api):
+    from scheduler.domain import Assignment, Schedule, Week
+    from tests.helpers import add_item, tiny
+    from timetable.services.problem import build_problem, import_problem
+    from timetable.services.variants import load_variant
+
+    p = tiny(days=[1, 3])
+    add_item(p, "film", pavilion=True)
+    add_item(p, "other")
+    sem, ids = import_problem(p, "Съёмка")
+    film, other = ids.items["film"], ids.items["other"]
+    room = str(ids.rooms["r1"])
+    schedule = Schedule(
+        [
+            Assignment(str(film), Week.BOTH, "3-3", room),
+            Assignment(str(other), Week.BOTH, "1-1", room),
+        ]
+    )
+    variant = save_variant(sem, build_problem(sem), schedule, "Исходный")
+    base = f"{API}/variants/{variant.pk}"
+    pin = m.Pin.objects.create(item_id=film, week=Week.BOTH.value, day=3, pair=3)
+    for move, code in [
+        (dict(item_id=film, day=3, pair=3, to_day=1, to_pair=2), "pavilion_weekday"),
+        (dict(item_id=other, day=1, pair=1, to_day=3, to_pair=1), "pavilion_day"),
+    ]:
+        body = {"moves": [move]}
+        assert code in {v["code"] for v in jpost(api, base + "/check", body).json()["hard"]}
+        assert jpost(api, base + "/rebuild", body).status_code == 400
+        assert not sem.runs.exists() and m.Pin.objects.get() == pin
+
+    move = dict(item_id=film, day=3, pair=3, to_day=3, to_pair=2)
+    assert jpost(api, base + "/rebuild", {"moves": [move], "time_limit_s": 10}).status_code == 201
+    call_command("solve_worker", "--once")
+    rebuilt = sem.runs.get().variants.get()
+    assert rebuilt.assignments.get(item_id=film).pair == 2
+    assert rebuilt.assignments.get(item_id=other).day == 1
+    assert variant.assignments.get(item_id=film).pair == 3
+    sem.items.update(pavilion=False)
+    for saved in (variant, rebuilt):
+        saved.refresh_from_db()
+        assert load_variant(saved)[0].item_by_id[str(film)].pavilion
+
+
+def test_pavilion_permissions_and_online_fallback(api):
+    from tests.helpers import add_item, tiny
+    from timetable.services.problem import import_problem
+
+    p = tiny(days=[3])
+    add_item(p, "x", allow_online=True)
+    sem, ids = import_problem(p, "Проверка формата")
+    path = f"{API}/semesters/{sem.pk}/room-rules/{ids.items['x']}"
+    rule = dict(required_room_id=None, pc_policy="any", department="", pavilion=True)
+    user = User.objects.create_user("no-edit@college.example", is_staff=True)
+    _, token = ApiToken.issue(user, "Без прав")
+    assert jpatch(Client(HTTP_AUTHORIZATION=f"Bearer {token}"), path, rule).status_code == 403
+    assert jpatch(api, path, rule).status_code == 400
+    assert not sem.items.get().pavilion

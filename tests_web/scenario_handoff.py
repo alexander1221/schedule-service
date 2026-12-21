@@ -40,7 +40,7 @@ def test_scenario_handoff(dispatcher, live_server, monkeypatch, capsys):
         weight_overrides={"teacher_pref": 0},
         optimization={"mode": "lex", "lex_levels": [["teacher_pref"]]},
     )
-    tools["set_room_rule"](sem.pk, ids.items["long"], None, "forbid", "Кино")
+    tools["set_room_rule"](sem.pk, ids.items["long"], None, "forbid", "Кино", pavilion=True)
     tools["create_scenario"](sem.pk, "Агент", options=options)
     parent = sem.scenarios.get()
     original = parent.options
@@ -69,6 +69,7 @@ def test_scenario_handoff(dispatcher, live_server, monkeypatch, capsys):
     catalog = json.loads(capsys.readouterr().out)
     assert catalog == client.get(f"/semesters/{sem.pk}/room-rules") == json.loads(tools["room_rules"](sem.pk))
     lesson = next(i for i in catalog["items"] if i["id"] == ids.items["long"])
+    assert lesson["pavilion"] is False
     assert lesson["department"] == "Кино" and lesson["inherited_department"] == "ПиУП"
     assert lesson["required_room_id"] == ids.rooms["r1"] and lesson["pc_policy"] == "forbid"
     assert main(["--server", live_server.url, "--json", "scenario-show", str(copy.pk)]) == 0
