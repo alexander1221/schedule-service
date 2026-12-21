@@ -157,6 +157,11 @@ export interface TeacherAllowance {
 }
 
 export interface Run {
+  diagnosis?: {
+    label?: string;
+    proposals?: {rule: string; verification: "local" | "hypothesis"; text: string;
+      allowance?: object; time_limit_s?: number}[];
+  };
   teacher_allowances?: TeacherAllowance[];
   scenario_id?: number | null;
   scenario_revision?: number | null;

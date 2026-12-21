@@ -25,6 +25,7 @@ from django.db.models.functions import Concat
 from django.utils import timezone
 
 from scheduler.criteria import WeightProfile
+from scheduler.diagnostics import report
 from scheduler.domain import VisitAllowance
 from scheduler.serialization import from_dict, schedule_from_dict
 from scheduler.solver import Progress, SolveParams, SolveResult, Status
@@ -258,6 +259,7 @@ def execute(
     result: SolveResult | None = None
     saved: list[m.ScheduleVariant] = []
     status, message = R.FAILED, ""
+    diagnosis: dict[str, Any] = {}
     interrupted = False
     with _Reporter(run.pk, run.variants_requested, echo) as rep:
         try:
@@ -292,11 +294,13 @@ def execute(
         except KeyboardInterrupt:  # Ctrl+C вне поиска (во время поиска его перехватывает сам CP-SAT)
             status, message, interrupted = R.CANCELLED, "Прервано в окне расчёта (Ctrl+C).", True
         except ProblemBuildError as e:
+            diagnosis = {"kind": "data_error"}
             message = f"Задача не собрана: {e}"
         except Exception as e:
             log.exception("Запуск %s упал", run.pk)
             message = f"Внутренняя ошибка решателя: {e}. Подробности — в окне/журнале обработчика расчётов."
         else:
+            diagnosis = report(result, run.time_limit_s)
             if saved:
                 status = R.CANCELLED if result.stopped else R.DONE
                 message = f"Сохранено вариантов: {len(saved)} из {run.variants_requested}."
@@ -314,6 +318,8 @@ def execute(
         message=message,
         finished_at=timezone.now(),
         solver_status=result.status.value if result else "",
+        diagnosis=diagnosis,
+        source_digest=run.source_digest,
     )
     _trim_log(run.pk)
     run.refresh_from_db()

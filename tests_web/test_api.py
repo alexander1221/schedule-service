@@ -1549,3 +1549,99 @@ def test_pavilion_permissions_and_online_fallback(api):
     assert jpatch(Client(HTTP_AUTHORIZATION=f"Bearer {token}"), path, rule).status_code == 403
     assert jpatch(api, path, rule).status_code == 400
     assert not sem.items.get().pavilion
+
+
+@pytest.mark.django_db(transaction=True)
+def test_diagnosis_proposal_copy(api, dispatcher, local_transport, monkeypatch, capsys):
+    import json
+
+    from mcp_server.client import ApiClient
+    from mcp_server.service_cli import main
+    from mcp_server.tools import make_tools
+    from tests.helpers import add_item, tiny
+    from timetable.services.problem import import_problem
+
+    p = tiny()
+    p.policy.teacher_min_per_day_hard = True
+    add_item(p, "short", teaching_weeks=8)
+    add_item(p, "long")
+    sem, ids = import_problem(p, "Диагностика")
+    path = f"{API}/semesters/{sem.pk}/scenarios"
+    original = jpost(api, path, {"name": "Строгий", "options": {"variants": 1, "time_limit_s": 10}}).json()
+    url = f"{API}/scenarios/{original['id']}"
+    run = jpost(api, url + "/runs").json()
+    call_command("solve_worker", "--once")
+    result = api.get(f"{API}/runs/{run['id']}").json()
+    report = result["diagnosis"]
+    assert report["kind"] == "infeasible"
+    (proposal,) = report["proposals"]
+    assert proposal["verification"] == "local" and proposal["minimum"] == 1
+    assert proposal["from_week"] == 9 and proposal["allowance"]["teacher_id"] == str(ids.teachers["t1"])
+    _, token = ApiToken.issue(dispatcher, "проверка")
+    tools = {t.name: t.fn for t in make_tools(ApiClient(local_transport, token))}
+    text = tools["run_status"](run["id"])
+    assert report["label"] in text and proposal["text"] in text
+    assert sem.scenarios.count() == sem.runs.count() == 1
+    ref = {"run_id": run["id"], "index": 0}
+    assert jpost(api, path, {"name": "Нет", "proposal": {**ref, "index": 1}}).status_code == 400
+    assert jpost(api, path, {"name": "Нет", "proposal": ref, "options": {"seed": 9}}).status_code == 400
+    assert jpatch(api, url, {"options": {"seed": 13}}).status_code == 200
+    tools["create_scenario"](sem.pk, "Проверка", proposal_run_id=run["id"], proposal_index=0)
+    copy = sem.scenarios.get(parent_id=original["id"])
+    monkeypatch.setenv("RASPISANIE_TOKEN", token)
+    cli = ["--server", local_transport, "--json"]
+    capsys.readouterr()
+    assert main([*cli, "status", str(run["id"])]) == 3
+    assert json.loads(capsys.readouterr().out)["diagnosis"] == report
+    assert main([*cli, "scenario-create", str(sem.pk), "--name", "CLI", "--proposal", str(run["id"]), "0"]) == 0
+    assert json.loads(capsys.readouterr().out)["options"] == copy.options
+    assert copy.options["teacher_allowances"][0]["deviation"] == 1
+    assert copy.options["seed"] == original["options"]["seed"]
+    assert not sem.scenarios.get(pk=original["id"]).options["teacher_allowances"]
+    assert sem.runs.count() == 1
+    assert jpost(api, f"{API}/scenarios/{copy.pk}/runs").status_code == 201
+    call_command("solve_worker", "--once")
+    assert copy.runs.get().status == "done"
+    sem.teacher_min_per_day_hard = False
+    sem.save()
+    assert jpost(api, path, {"name": "Устаревший", "proposal": ref}).status_code == 409
+    assert sem.scenarios.count() == 3
+
+
+@pytest.mark.django_db(transaction=True)
+def test_timeout_copy_and_read_only_status(api, dispatcher, local_transport, monkeypatch):
+    from ortools.sat.python import cp_model
+
+    from mcp_server.client import ApiClient
+    from mcp_server.tools import make_tools
+    from scheduler.solver.cpsat import _Builder
+    from tests.helpers import add_item, tiny
+    from timetable.services.problem import import_problem
+
+    p = tiny()
+    add_item(p, "x")
+    sem, _ = import_problem(p, "Тайм-аут")
+    path = f"{API}/semesters/{sem.pk}"
+    run = jpost(api, path + "/runs", {"time_limit_s": 30, "variants": 1, "seed": 11}).json()
+    monkeypatch.setattr(_Builder, "run", lambda *args: (cp_model.UNKNOWN, None))
+    call_command("solve_worker", "--once")
+    result = api.get(f"{API}/runs/{run['id']}").json()
+    assert result["diagnosis"]["kind"] == "timeout"
+    _, token = ApiToken.issue(dispatcher, "проверка")
+    tools = {t.name: t.fn for t in make_tools(ApiClient(local_transport, token))}
+    text = tools["run_status"](run["id"])
+    assert "Время поиска истекло" in text and "Гипотеза" in text and "доказана" not in text
+    assert not sem.scenarios.exists()
+    body = {"name": "Больше времени", "proposal": {"run_id": run["id"], "index": 0}}
+    user = User.objects.create_user("read-only@college.example", is_staff=True)
+    _, token = ApiToken.issue(user, "Без прав")
+    assert jpost(Client(HTTP_AUTHORIZATION=f"Bearer {token}"), path + "/scenarios", body).status_code == 403
+    assert not sem.scenarios.exists()
+    copy = jpost(api, path + "/scenarios", body).json()
+    assert copy["options"]["time_limit_s"] == 60 and copy["options"]["seed"] == 11
+    assert copy["parent_id"] is None and sem.runs.count() == 1
+    assert sem.runs.get().time_limit_s == 30
+    queued = jpost(api, path + "/runs", {"time_limit_s": 10}).json()
+    stopped = jpost(api, f"{API}/runs/{queued['id']}/cancel").json()
+    assert stopped["diagnosis"]["kind"] == "cancelled"
+    assert stopped["diagnosis"]["label"] in tools["run_status"](queued["id"])

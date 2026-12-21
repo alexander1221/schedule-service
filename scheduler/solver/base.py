@@ -88,6 +88,7 @@ class SolveResult:
     diagnostics: list[str] = field(default_factory=list)
     #: Расчёт остановлен по запросу (``SolveParams.stop``) — вариантов может быть меньше заказанных.
     stopped: bool = False
+    cause_search: str = "not_run"
 
 
 class Solver(Protocol):

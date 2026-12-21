@@ -48,6 +48,7 @@ class SemesterOut(Schema):
 
 
 class PrecheckOut(Schema):
+    diagnosis: str = ""
     ok: bool = Field(description="ошибок нет (решение не исключено)")
     build_error: str = ""
     errors: list[str]
@@ -256,6 +257,7 @@ class TeacherDeparture(VisitDeparture):
 
 
 class RunOut(Schema):
+    diagnosis: dict[str, Any]
     teacher_allowances: list[TeacherAllowanceIn | GapDraftIn]
     scenario_id: int | None
     scenario_revision: int | None
@@ -441,7 +443,13 @@ class ScenarioChange(Schema, extra="forbid"):
     options: RunIn = Field(default_factory=RunIn)
 
 
+class ProposalRef(Schema, extra="forbid"):
+    run_id: int = Field(ge=1, strict=True)
+    index: int = Field(ge=0, strict=True)
+
+
 class ScenarioCreate(ScenarioChange):
+    proposal: ProposalRef | None = None
     name: str = Field(max_length=100, pattern=r"\S")
     parent_id: int | None = Field(None, ge=1)
 

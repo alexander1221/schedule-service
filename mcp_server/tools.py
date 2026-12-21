@@ -16,6 +16,7 @@ from typing import Any, Literal
 from .calculations import (
     departure_text,
     describe,
+    diagnosis_text,
     gap_report_text,
     run_parameters,
     scenario_text,
@@ -182,8 +183,8 @@ def make_tools(api: ApiClient) -> list[ToolSpec]:
         r = api.get(f"/semesters/{semester_id}/precheck")
         if r["build_error"]:
             return "Задача не собирается: " + r["build_error"]
-        out = ["Ошибок нет — можно считать." if r["ok"] else f"Ошибки ({len(r['errors'])}) — расписание не построить:"]
-        out += [f"  ✗ {x}" for x in r["errors"][:15]]
+        out = ["Ошибок нет — можно считать." if r["ok"] else r.get("diagnosis") or "Ошибки предпроверки"]
+        out += [f"  ✗ {x}" for x in r["errors"]]
         if r["warnings"]:
             out.append(f"Предупреждения ({len(r['warnings'])}):")
             out += [f"  ! {x}" for x in r["warnings"][:10]]
@@ -233,7 +234,12 @@ def make_tools(api: ApiClient) -> list[ToolSpec]:
         return json.dumps(api.post(f"/semesters/{semester_id}/runs/preview", options or {}), ensure_ascii=False)
 
     def create_scenario(
-        semester_id: int, name: str, parent_id: int | None = None, options: dict[str, Any] | None = None
+        semester_id: int,
+        name: str,
+        parent_id: int | None = None,
+        options: dict[str, Any] | None = None,
+        proposal_run_id: int | None = None,
+        proposal_index: int | None = None,
     ) -> str:
         """Создать или скопировать сценарий. options принимает time_limit_s, variants, preset_id,
         reference_variant_id, workers, seed, min_diff, name_prefix и visit_allowance (teacher_id: str, from_week: int).
@@ -246,12 +252,13 @@ def make_tools(api: ApiClient) -> list[ToolSpec]:
         teacher_id (строка), minutes (с обедом), per_day, per_week, parity, from_week и to_week.
         Для превышения уже согласованных пределов используйте teacher_gap_extension с теми же полями.
         Такое разрешение не даёт согласия на утверждение. Неуказанные поля наследуются от parent_id.
-        Для строгого режима передайте visit_allowance=null и teacher_allowances=[]."""
-        return scenario_text(
-            api.post(
-                f"/semesters/{semester_id}/scenarios", {"name": name, "parent_id": parent_id, "options": options or {}}
-            )
-        )
+        Для строгого режима передайте visit_allowance=null и teacher_allowances=[].
+        Только по выбору пользователя можно скопировать предложение из run_status. Передайте proposal_run_id
+        и proposal_index вместо parent_id и options. Расчёт не запускается."""
+        body: dict[str, Any] = {"name": name, "parent_id": parent_id, "options": options or {}}
+        if proposal_run_id is not None or proposal_index is not None:
+            body["proposal"] = {"run_id": proposal_run_id, "index": proposal_index}
+        return scenario_text(api.post(f"/semesters/{semester_id}/scenarios", body))
 
     def edit_scenario(scenario_id: int, name: str | None = None, options: dict[str, Any] | None = None) -> str:
         """Изменить только указанные условия из create_scenario. Предыдущие запуски сохраняются."""
@@ -345,8 +352,8 @@ def make_tools(api: ApiClient) -> list[ToolSpec]:
             line += f" Вариант {p.get('variant')} из {p.get('of')}, {p.get('stage')}{est}."
         if r["status"] == "queued":
             line += " Ждёт обработчик расчётов (если долго — он не запущен на сервере)."
-        if r["message"]:
-            line += " " + r["message"]
+        if report := diagnosis_text(r):
+            line += " " + report
         if r["variant_ids"]:
             scores = r.get("variant_scores", {})
             details = [f"№{vid} — {scores[str(vid)]}" for vid in r["variant_ids"] if scores.get(str(vid)) is not None]

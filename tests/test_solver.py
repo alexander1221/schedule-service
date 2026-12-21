@@ -186,6 +186,10 @@ def test_infeasible_core_names_the_conflict():
     text = "\n".join(res.diagnostics)
     assert "закрепление" in text
     assert len(res.diagnostics) <= 6
+    assert res.cause_search == "conflict"
+    limited = solve(p, diagnose_time_s=0)
+    assert limited.status is Status.INFEASIBLE and limited.cause_search == "limited"
+    assert "ограничен" in limited.diagnostics[0]
 
 
 @pytest.mark.parametrize(

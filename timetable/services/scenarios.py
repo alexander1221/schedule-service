@@ -46,11 +46,18 @@ def solver_version() -> str:
     return f"scheduler {__version__}, OR-Tools {ortools.__version__}"
 
 
+class StaleProposal(ValueError):
+    """После диагностики изменились условия семестра."""
+
+
 def prepare(
-    semester: m.Semester, options: dict[str, Any], *, include_scope: bool = False
+    semester: m.Semester, options: dict[str, Any], *, include_scope: bool = False, expected_digest: str = ""
 ) -> tuple[dict[str, Any], m.WeightPreset | None, m.ScheduleVariant | None]:
     problem = build_problem(semester)
     source = problem_to_dict(problem)
+    source_digest = digest(source)
+    if expected_digest and source_digest != expected_digest:
+        raise StaleProposal("Нагрузка изменилась. Повторите расчёт перед созданием копии")
     if rule := options["visit_allowance"]:
         problem.visit_allowance = VisitAllowance(**rule)
     problem.teacher_allowances = [TeacherAllowance(**a) for a in options.get("teacher_allowances", [])]
@@ -78,7 +85,7 @@ def prepare(
     )
     snapshot = {
         "source": source,
-        "digest": digest(source),
+        "digest": source_digest,
         "version": solver_version(),
         "profile": to_jsonable(profile),
         "base_mode": base.mode.value,
