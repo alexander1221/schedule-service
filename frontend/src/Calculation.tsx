@@ -123,7 +123,7 @@ export function Calculation({ semester, selected, run, onRun, fail }: Props) {
           <button disabled={pending || dirty} onClick={() => void manage(() => openScenario(current.id))}>Обновить историю</button>
           {current.runs.map(r => <p key={r.id}>
             <button disabled={pending} onClick={() => void submit(api.run(r.id))}>Расчёт №{r.id}</button>
-            {" "}· {r.status_label} · редакция {r.scenario_revision} · {new Date(r.created_at!).toLocaleString("ru-RU")} · {r.solver_version}
+            {" "}· {r.diagnosis?.label || r.status_label} · редакция {r.scenario_revision} · {new Date(r.created_at!).toLocaleString("ru-RU")} · {r.solver_version}
             {current.changed_run_ids.includes(r.id) && " · данные семестра изменились"}
             {r.variant_ids.length > 0 && " · варианты " + r.variant_ids.join(", ")}
           </p>)}
@@ -263,7 +263,29 @@ export function Calculation({ semester, selected, run, onRun, fail }: Props) {
         {run.teacher_allowances?.map((a,i) => <p key={i}>{allowanceSummary(a)}</p>)}
         <p>Профиль {run.preset_id ?? "стандартный"}, ядер {run.workers}, seed {run.seed},
           минимум отличий {run.min_diff}, название «{run.name_prefix}»</p>
-        {run.message}
+        {run.diagnosis?.label && <h3>{run.diagnosis.label}</h3>}
+        {run.message && <p style={{whiteSpace: "pre-line"}}>{run.message}</p>}
+        {run.diagnosis?.proposals?.map((proposal, index) => (
+          <section key={run.id + "-" + index}>
+            <strong>{proposal.verification === "local" ? "Проверено для правила" : "Гипотеза"}</strong>
+            <p>{proposal.text}</p>
+            {(proposal.allowance || proposal.time_limit_s) && <form onSubmit={event => {
+              event.preventDefault();
+              const name = String(new FormData(event.currentTarget).get("name")).trim();
+              if (!name || pending || dirty) return;
+              void manage(async () => {
+                const saved = await api.createScenario(semester, {name, proposal: {run_id: run.id, index}});
+                setList(await api.scenarios(semester));
+                await openScenario(saved.id);
+              });
+            }}>
+              <label>Название копии <input required name="name" maxLength={100} pattern=".*\S.*"
+                defaultValue={`Расчёт №${run.id} · предложение ${index + 1}`} /></label>
+              <button disabled={pending || dirty}>Создать копию без запуска</button>
+              {dirty && <small>Сначала сохраните или сбросьте изменения формы.</small>}
+            </form>}
+          </section>
+        ))}
         {run.variant_ids.map(id => {
           const entries = run.departures?.[id];
           return (

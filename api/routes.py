@@ -18,7 +18,7 @@ from django.shortcuts import get_object_or_404
 from ninja import NinjaAPI, Query, Status
 from ninja.errors import HttpError
 
-from scheduler import __version__
+from scheduler import __version__, diagnostics
 from scheduler.compare import diff_schedules
 from scheduler.criteria import LABELS, PRESETS, ROOM_STAGE_CRITS
 from scheduler.criteria import Crit as CritEnum
@@ -136,11 +136,20 @@ def semester_precheck(request: HttpRequest, sem_id: int) -> s.PrecheckOut:
     try:
         p = build_problem(sem)
     except ProblemBuildError as e:
-        return s.PrecheckOut(ok=False, build_error=str(e), errors=[], warnings=[], hints=[], stats={})
+        return s.PrecheckOut(
+            ok=False,
+            diagnosis=diagnostics.LABELS["data_error"],
+            build_error=str(e),
+            errors=[],
+            warnings=[],
+            hints=[],
+            stats={},
+        )
     f = precheck(p)
     errors = [x.message for x in f if x.level == "error"]
     return s.PrecheckOut(
         ok=not errors,
+        diagnosis=diagnostics.LABELS.get(diagnostics.precheck_kind(f), ""),
         errors=errors,
         warnings=[x.message for x in f if x.level == "warning"],
         hints=[x.message for x in f if x.level == "info"],
@@ -334,6 +343,7 @@ def _run_variants() -> Prefetch:
 def _run_out(r: m.SolveRun, log: bool = False) -> s.RunOut:
     variants = list(r.variants.all())
     return s.RunOut(
+        diagnosis=diagnostics.describe(r.status, r.solver_status, r.diagnosis),
         scenario_id=r.scenario_id,
         scenario_revision=r.scenario_revision,
         solver_version=r.solver_version,
@@ -751,10 +761,12 @@ def _merge_options(base: dict[str, Any], changes: s.RunIn) -> dict[str, Any]:
 
 
 def _prepare(
-    sem: m.Semester, options: dict[str, Any], *, include_scope: bool = False
+    sem: m.Semester, options: dict[str, Any], *, include_scope: bool = False, expected_digest: str = ""
 ) -> tuple[dict[str, Any], m.WeightPreset | None, m.ScheduleVariant | None]:
     try:
-        return scenarios.prepare(sem, options, include_scope=include_scope)
+        return scenarios.prepare(sem, options, include_scope=include_scope, expected_digest=expected_digest)
+    except scenarios.StaleProposal as exc:
+        raise HttpError(409, str(exc)) from exc
     except ValueError as exc:
         raise HttpError(400, str(exc)) from exc
 
@@ -802,14 +814,53 @@ def run_preview(request: HttpRequest, sem_id: int, body: s.RunIn) -> s.RunPrevie
     )
 
 
+def _proposal_options(run: m.SolveRun, index: int) -> dict[str, Any]:
+    proposals = run.diagnosis.get("proposals", [])
+    if index >= len(proposals) or run.status != m.SolveRun.Status.FAILED:
+        raise HttpError(400, "Предложение не найдено")
+    proposal = proposals[index]
+    # Воспроизводим настройки на момент запуска, даже если исходный сценарий уже редактировали.
+    options = (run.input_snapshot or {}).get("options") or {
+        "time_limit_s": run.time_limit_s,
+        "variants": run.variants_requested,
+        "workers": run.workers,
+        "seed": run.seed,
+        "min_diff": run.min_diff,
+        "name_prefix": run.name_prefix,
+        "preset_id": run.preset_id,
+        "reference_variant_id": run.reference_id,
+        "visit_allowance": run.visit_allowance,
+        "teacher_allowances": run.teacher_allowances,
+    }
+    if "allowance" in proposal:
+        options = {**options, "teacher_allowances": [*options.get("teacher_allowances", []), proposal["allowance"]]}
+    elif "time_limit_s" in proposal:
+        options = {**options, "time_limit_s": proposal["time_limit_s"]}
+    else:
+        raise HttpError(400, "Это предложение требует ручной проверки исходных данных")
+    try:
+        return s.RunIn.model_validate(options).model_dump()
+    except ValueError as exc:
+        raise HttpError(400, "Параметры расчёта несовместимы с текущими правилами") from exc
+
+
 @api.post("/semesters/{sem_id}/scenarios", response={201: s.ScenarioOut})
 @transaction.atomic
 def scenario_create(request: HttpRequest, sem_id: int, body: s.ScenarioCreate):  # type: ignore[no-untyped-def]
     require(request, "timetable.add_solverun", "timetable.view_solverun")
     sem = get_object_or_404(m.Semester, pk=sem_id)
-    parent = get_object_or_404(sem.scenarios, pk=body.parent_id) if body.parent_id else None
-    options = _merge_options(parent.options if parent else s.RunIn().model_dump(), body.options)
-    snapshot, _, _ = _prepare(sem, options)
+    expected_digest = ""
+    if body.proposal:
+        if body.parent_id or body.options.model_fields_set:
+            raise HttpError(400, "Для предложения укажите только название и ссылку на расчёт")
+        run = get_object_or_404(sem.runs, pk=body.proposal.run_id)
+        parent = run.scenario
+        options = _proposal_options(run, body.proposal.index)
+        expected_digest = run.source_digest
+    else:
+        parent = get_object_or_404(sem.scenarios, pk=body.parent_id) if body.parent_id else None
+        options = _merge_options(parent.options if parent else s.RunIn().model_dump(), body.options)
+    snapshot, _, _ = _prepare(sem, options, expected_digest=expected_digest)
     obj = sem.scenarios.create(parent=parent, name=body.name.strip(), options=options, source_digest=snapshot["digest"])
     log_change(request, obj, "Создан сценарий", ADDITION)
     return Status(201, _scenario_out(obj, snapshot["digest"]))

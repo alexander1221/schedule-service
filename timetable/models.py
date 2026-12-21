@@ -1044,6 +1044,7 @@ class SolveRun(models.Model):
     progress = models.JSONField("прогресс", default=dict, blank=True)
     log = models.TextField("журнал", blank=True)
     message = models.TextField("итог", blank=True)
+    diagnosis = models.JSONField(default=dict, blank=True, editable=False)
     solver_status = models.CharField("статус решателя", max_length=20, blank=True)
 
     class Meta:

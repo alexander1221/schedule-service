@@ -27,7 +27,7 @@ class MatchResult:
         return self.size == len(self.match)
 
 
-def max_matching(options: Sequence[Sequence[str]]) -> MatchResult:
+def max_matching(options: Sequence[Sequence[str]], *, all_deficits: bool = False) -> MatchResult:
     owner: dict[str, int] = {}
 
     def augment(i: int, seen: set[str]) -> bool:
@@ -50,9 +50,12 @@ def max_matching(options: Sequence[Sequence[str]]) -> MatchResult:
     neighbourhood: frozenset[str] = frozenset()
     if size < len(options):
         # чередующиеся пути от непокрытого занятия: достижимые занятия U' и аудитории N(U')
-        start = next(i for i, x in enumerate(match) if x is None)
-        left, right = {start}, set()
-        stack = [start]
+        # Для объяснения всего дефицита берём все корни. Отсечениям аудиторий
+        # достаточно одного локального конфликта.
+        stack = [i for i, x in enumerate(match) if x is None]
+        if not all_deficits:
+            stack = stack[:1]
+        left, right = set(stack), set()
         while stack:
             i = stack.pop()
             for r in options[i]:

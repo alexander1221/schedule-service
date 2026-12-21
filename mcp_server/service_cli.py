@@ -81,6 +81,13 @@ def main(argv: list[str] | None = None) -> int:
     create.add_argument("semester", type=int)
     create.add_argument("--name", required=True)
     create.add_argument("--parent", type=int)
+    create.add_argument(
+        "--proposal",
+        type=int,
+        nargs=2,
+        metavar=("RUN_ID", "INDEX"),
+        help="Сохранить предложение из расчёта без запуска, индекс начинается с нуля",
+    )
     edit = commands.add_parser("scenario-edit")
     edit.add_argument("id", type=int)
     edit.add_argument("--name")
@@ -205,6 +212,8 @@ def main(argv: list[str] | None = None) -> int:
                     return 0
                 body = {"name": args.name, "options": options}
                 if args.action == "scenario-create":
+                    if args.proposal:
+                        body["proposal"] = {"run_id": args.proposal[0], "index": args.proposal[1]}
                     item = api.post(f"/semesters/{args.semester}/scenarios", {**body, "parent_id": args.parent})
                 else:
                     item = api.patch(f"/scenarios/{args.id}", body)

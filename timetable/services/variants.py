@@ -188,6 +188,13 @@ def run_and_save(
     if run and run.visit_allowance:
         problem.visit_allowance = VisitAllowance(**run.visit_allowance)
     result = CpSatSolver().solve(problem, params, progress)
+    if run and not run.input_snapshot and any(f.proposal for f in result.precheck):
+        from dataclasses import replace
+
+        from .scenarios import digest
+
+        source = replace(problem, teacher_allowances=[], visit_allowance=None)
+        run.source_digest = digest(problem_to_dict(source))
     saved = []
     for i, var in enumerate(result.variants, start=1):
         saved.append(

@@ -250,13 +250,10 @@ class CpSatSolver:
                 if st == cp_model.INFEASIBLE:
                     result.status = Status.INFEASIBLE
                     if params.diagnose and not _stopped(params):
-                        result.diagnostics = diagnose(problem, params)
+                        result.diagnostics, result.cause_search = diagnose(problem, params)
                 else:
                     result.status = Status.UNKNOWN
-                    result.diagnostics = [
-                        "За отведённое время не найдено ни одного допустимого расписания. "
-                        "Увеличьте лимит времени или ослабьте ограничения."
-                    ]
+                    result.diagnostics = ["За отведённое время не найдено ни одного допустимого расписания."]
             break  # следующий вариант не нашёлся — останавливаемся
         result.stopped = _stopped(params)
         if result.stopped and not result.variants:
@@ -1342,8 +1339,9 @@ class _Callback(cp_model.CpSolverSolutionCallback):
 # ====================================================================== диагностика
 
 
-def diagnose(problem: Problem, params: SolveParams) -> list[str]:
-    """Минимальный набор противоречащих требований через assumptions CP-SAT."""
+def diagnose(problem: Problem, params: SolveParams) -> tuple[list[str], str]:
+    """Достаточное множество конфликтующих требований. Сокращение ограничено по времени."""
+    deadline = time.monotonic() + params.diagnose_time_s
     b = _Builder(problem, params.profile, None, assumptions=True)
     b.build()
     lits = [lit for lit, _ in b.assumption.values()]
@@ -1364,18 +1362,25 @@ def diagnose(problem: Problem, params: SolveParams) -> list[str]:
 
     core = list(lits)
     b.m.clear_objective()
-    res = infeasible(core, params.diagnose_time_s)
-    if res is not True:
-        return ["Не удалось за отведённое время выделить причину неразрешимости."]
+    res = infeasible(core, max(0.0, deadline - time.monotonic()))
+    if res is not True or not core:
+        return ["Поиск причин ограничен. Конкретный набор конфликтующих требований не установлен."], "limited"
     # жадная минимизация: убираем по одному, пока противоречие сохраняется
-    t_end = time.monotonic() + params.diagnose_time_s
+    limited = False
     i = 0
-    while i < len(core) and time.monotonic() < t_end:
+    while i < len(core) and time.monotonic() < deadline and not _stopped(params):
         trial = core[:i] + core[i + 1 :]
-        r = infeasible(trial, max(1.0, min(5.0, t_end - time.monotonic())))
+        r = infeasible(trial, max(0.0, min(5.0, deadline - time.monotonic())))
         if r is True:
             core = trial
         else:
+            limited |= r is None
             i += 1
+    limited |= i < len(core)
+    if not core:
+        return ["Конфликт сохраняется без проверяемых требований. Набор причин не выделен."], "limited"
     texts = [b.assumption[lit.index][1] for lit in core]
-    return ["Эти требования нельзя выполнить одновременно:"] + [f"  • {t}" for t in sorted(texts)]
+    header = "Эти требования нельзя выполнить одновременно:"
+    if limited:
+        header = "Поиск причин ограничен. Минимальность набора не установлена. " + header
+    return [header, *[f"  • {t}" for t in sorted(texts)]], "limited" if limited else "conflict"

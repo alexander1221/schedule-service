@@ -164,6 +164,11 @@ function mockApi(opts: { gapCheck?: boolean; me401?: boolean; draft?: boolean; r
       return opts.rebuildConflict
         ? json(409, { detail: "Для этого семестра уже идёт расчёт", active_run_id: 31 })
         : json(201, { id: 31, semester_id: 1, status: "queued", status_label: "в очереди", progress: {}, message: "", variant_ids: [], reference_variant_id: 7, cancel_requested: false });
+    if (p === "/runs/45") return json(200, {
+      id:45, semester_id:1, status:"failed", status_label:"не построено", variant_ids:[], progress:{},
+      diagnosis:{label:"Время поиска истекло", proposals:[{rule:"time_limit_s", verification:"hypothesis",
+        time_limit_s:120, text:"Увеличить время на вариант до 120 с."}]},
+    });
     if (p === "/runs/41") return json(200, {
       id: 41, semester_id: 1, status: "done", status_label: "готово", variant_ids: [7], progress: {},
       visit_allowance: contract.request.visit_allowance,
@@ -796,4 +801,22 @@ test("правила аудитории сохраняются для выбра
     expect(calls.at(-1)).toMatchObject({method:"PATCH",url:"/api/v1/semesters/1/room-rules/42",
       body:{required_room_id:Number(room) || null,pc_policy:policy,department,pavilion:Boolean(room)}});
   }
+});
+
+test("гипотеза сохраняется в копию только по выбору диспетчера", async () => {
+  const calls = mockApi();
+  render(<App />);
+  await lesson();
+  fireEvent.click(screen.getByText("Расширенные настройки расчёта"));
+  fireEvent.change(screen.getByLabelText("Номер расчёта"), {target: {value: "45"}});
+  fireEvent.click(screen.getByText("Открыть расчёт"));
+  await screen.findByText("Время поиска истекло");
+  expect(screen.getByText("Гипотеза")).toBeTruthy();
+  expect(calls.filter(c => c.method === "POST")).toHaveLength(0);
+  fireEvent.change(screen.getByLabelText("Название копии"), {target:{value:"Проверка"}});
+  fireEvent.click(screen.getByText("Создать копию без запуска"));
+  await screen.findByText(/Проверка · №9/);
+  expect(calls.filter(c => c.method === "POST")).toEqual([{
+    method:"POST",url:"/api/v1/semesters/1/scenarios",body:{name:"Проверка",proposal:{run_id:45,index:0}},
+  }]);
 });

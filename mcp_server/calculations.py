@@ -98,6 +98,20 @@ def stop_summary(run: dict[str, Any]) -> str:
     return state + "."
 
 
+def diagnosis_text(run: dict[str, Any]) -> str:
+    diagnosis = run.get("diagnosis") or {}
+    lines = [diagnosis.get("label", ""), run.get("message", "")]
+    for index, proposal in enumerate(diagnosis.get("proposals", [])):
+        level = "Проверено для правила" if proposal["verification"] == "local" else "Гипотеза"
+        lines.append(f"{level} · {proposal['rule']} · {proposal['text']}")
+        if "allowance" in proposal or "time_limit_s" in proposal:
+            lines.append(
+                f"Только по выбору пользователя — create_scenario с proposal_run_id={run['id']}, "
+                f"proposal_index={index}. В CLI — scenario-create с --proposal {run['id']} {index}. Копия без запуска."
+            )
+    return "\n".join(filter(None, lines))
+
+
 def describe(run: dict[str, Any]) -> str:
     lines = [f"Расчёт {run['id']} · {run['status_label']}", *run_parameters(run)]
     if run.get("status") == "running" and run.get("cancel_requested"):
@@ -120,7 +134,7 @@ def describe(run: dict[str, Any]) -> str:
                 unit = {"minutes": "мин", "day": "окон в день", "week": "окон в неделю"}[d["rule"].split("_")[-1]]
                 actual = f"{d['actual']} {unit}, согласовано до {d['baseline']}, требуется новое согласие"
             lines.append(f"{prefix}Неделя {d['week']}{day}, слоты {', '.join(d['slots'])}: {actual}")
-    return "\n".join([*lines, run["message"]]).strip()
+    return "\n".join([*lines, diagnosis_text(run)]).strip()
 
 
 def scenario_text(item: dict[str, Any]) -> str:

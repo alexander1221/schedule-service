@@ -10,10 +10,11 @@ from __future__ import annotations
 
 import itertools
 from collections import defaultdict
-from dataclasses import dataclass
+from dataclasses import dataclass, field, replace
 from typing import Any
 
 from . import teacher_limits as tl
+from .constraints import CONSTRAINTS
 from .domain import (
     CYCLE_WEEKS,
     DAY_NAMES,
@@ -34,6 +35,37 @@ class Finding:
     level: str  # "error" — решения точно нет; "warning" — подозрительно; "info" — подсказка диспетчеру
     code: str
     message: str
+    details: dict[str, Any] = field(default_factory=dict)
+    proposal: dict[str, Any] | None = None
+
+
+def _limit_proposal(p: Problem, key: str, rule: str, week: int, day: int | None, actual: int) -> dict[str, Any] | None:
+    """Проверяем минимальный шаг только для указанного неравенства, без изменения задачи."""
+    base = tl.baseline(p, key, rule, day)
+    if not base or p.visit_allowance or len(p.teacher_allowances) >= 100:
+        return None
+    for delta in range(1, CONSTRAINTS[rule].max_deviation + 1):
+        params: dict[str, Any] = dict(rule=rule, teacher_id=key, day=day, from_week=week, deviation=delta)
+        candidate = replace(p, teacher_allowances=[*p.teacher_allowances, tl.TeacherAllowance(**params)])
+        if candidate.allowance_error():
+            continue
+        limit = tl.TeacherLimits(candidate, key).bound(rule, base, week, day)
+        satisfied = actual >= limit if rule in tl.LOWER else actual <= limit
+        if satisfied:
+            unit = CONSTRAINTS[rule].unit
+            where = f"{p.teacher_by_id[key].name}, с недели {week}" + (f", {DAY_NAMES[day]}" if day else "")
+            return {
+                "rule": rule,
+                "participant": p.teacher_by_id[key].name,
+                "from_week": week,
+                "day": day,
+                "minimum": delta,
+                "verification": "local",
+                "text": f"{where} · {unit}: с {base} до {limit}. Минимальное изменение для недели {week} — {delta}. "
+                "Проверено только это условие. Для всего расписания нужен расчёт.",
+                "allowance": params,
+            }
+    return None
 
 
 def _iname(p: Problem, it: WorkloadItem) -> str:
@@ -100,7 +132,22 @@ def _pinned_limits(p: Problem, limits: tl.TeacherLimits) -> list[Finding]:
                             actual = max(actual, streak)
                 if actual > maximum:
                     message = f"{where}: {label} по закреплениям — {actual}, максимум — {maximum}"
-                    findings.append(Finding("error", rule, message))
+                    findings.append(
+                        Finding(
+                            "error",
+                            rule,
+                            message,
+                            {
+                                "participant": p.teacher_by_id[key].name,
+                                "week": number,
+                                "day": day,
+                                "required": actual,
+                                "available": maximum,
+                                "deficit": actual - maximum,
+                            },
+                            _limit_proposal(p, key, rule, number, day, actual),
+                        )
+                    )
                     reported.add(day)
     return findings
 
@@ -415,10 +462,21 @@ def precheck(p: Problem) -> list[Finding]:
                 continue
             possible_pairs = sum(it.weekly_count + it.blink_count for it in active_items)
             if possible_pairs < required:
-                err(
-                    "teacher_min_day",
-                    f"{p.teacher_by_id[key].name}, неделя {week}: обязателен приезд, "
-                    f"доступно пар на площадке — {possible_pairs}, обязательный минимум — {required}",
+                out.append(
+                    Finding(
+                        "error",
+                        tl.MIN_DAY,
+                        f"{p.teacher_by_id[key].name}, неделя {week}: обязателен приезд, "
+                        f"доступно пар на площадке — {possible_pairs}, обязательный минимум — {required}",
+                        {
+                            "participant": p.teacher_by_id[key].name,
+                            "week": week,
+                            "required": required,
+                            "available": possible_pairs,
+                            "deficit": required - possible_pairs,
+                        },
+                        _limit_proposal(p, key, tl.MIN_DAY, week, None, possible_pairs),
+                    )
                 )
                 break
 
@@ -452,7 +510,7 @@ def precheck(p: Problem) -> list[Finding]:
                     f"У группы {who} {load} пар за цикл, а доступно {2 * cap} слотов (по {cap} в неделю)",
                 )
 
-    if not has_errors(out):
+    if not has_errors(out) or any(f.code in {"teacher_capacity", "group_capacity"} for f in out):
         out.extend(_joint_capacity(p, allowed))
 
     # ---------------------------------------------------- аудитории в целом
@@ -559,6 +617,7 @@ def _joint_capacity(p: Problem, allowed: dict[str, list[Slot]]) -> list[Finding]
 
     def check(who: str, items: list[WorkloadItem]) -> None:
         options: list[list[str]] = []
+        owners: list[WorkloadItem] = []
         seen: set[tuple[str, str]] = set()
         for it in items:
             block = p.block_of_item.get(it.id)
@@ -574,15 +633,48 @@ def _joint_capacity(p: Problem, allowed: dict[str, list[Slot]]) -> list[Finding]
                     continue
                 seen.add(key)
             options.extend(demands[it.id])
-        match = max_matching(options)
+            owners.extend([it] * len(demands[it.id]))
+        match = max_matching(options, all_deficits=True)
         if not match.perfect:
+            # Свидетельство Холла может быть меньше всей нагрузки участника.
+            subset = {owners[i].id: owners[i] for i in match.deficient}
+            blocks = {b.id: b.name for it in subset.values() if (b := p.block_of_item.get(it.id))}
+            names = list(blocks.values()) + [_iname(p, it) for it in subset.values() if it.id not in p.block_of_item]
+            need, available = len(match.deficient), len(match.neighbourhood)
+            deficit = len(options) - match.size
+            message = (
+                f"{who}, недели 1–2: требуется {len(options)} пар, можно разместить максимум {match.size}. "
+                f"Дефицит слотов — {deficit}. В конфликте: {', '.join(names)}. "
+                f"Для этих занятий требуется {need} слотов, доступно {available}."
+            )
             findings.append(
                 Finding(
                     "error",
                     "joint_slot_capacity",
-                    f"{who}: за первые две недели требуется {len(options)} пар, "
-                    f"по совместной доступности можно разместить максимум {match.size}. "
-                    f"Не хватает как минимум {len(options) - match.size} слотов.",
+                    message,
+                    {
+                        "participant": who,
+                        "weeks": [1, 2],
+                        "required": len(options),
+                        "available": match.size,
+                        "deficit": deficit,
+                        "witness": {
+                            "blocks": blocks,
+                            "items": list(subset),
+                            "required": need,
+                            "available": available,
+                            "slots": sorted(match.neighbourhood),
+                        },
+                    },
+                    {
+                        "rule": "joint_slot_capacity",
+                        "participant": who,
+                        "weeks": [1, 2],
+                        "verification": "hypothesis",
+                        "text": f"Совместная доступность · {who}, недели 1–2. "
+                        f"Нужно освободить как минимум {deficit} дополнительных слотов или пересмотреть нагрузку. "
+                        "Запреты и закрепления сохраняются.",
+                    },
                 )
             )
 
