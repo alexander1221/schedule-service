@@ -34,7 +34,7 @@ from scheduler.teacher_limits import GAP_RULES, TeacherAllowance
 from .. import models as m
 from .problem import ProblemBuildError, build_problem
 from .scenarios import solver_version
-from .variants import load_variant, profile_from_preset, run_and_save
+from .variants import load_variant, profile_from_preset, save_result, solve_problem
 
 log = logging.getLogger(__name__)
 
@@ -245,7 +245,7 @@ class _Reporter:
         if lines:
             stamp = timezone.localtime().strftime("%H:%M:%S")
             upd["log"] = Concat(F("log"), Value("".join(f"{stamp} {s}\n" for s in lines)))
-        qs = m.SolveRun.objects.filter(pk=self.run_pk)
+        qs = m.SolveRun.objects.filter(pk=self.run_pk, status=R.RUNNING)
         qs.update(**upd)
         if qs.filter(cancel_requested=True).exists():
             self.stop.set()
@@ -257,10 +257,11 @@ def execute(
     """Посчитать запуск (уже в состоянии «считается») и записать итог. Исключения не выпускает:
     любая ошибка становится состоянием «не построено» с понятным текстом."""
     result: SolveResult | None = None
-    saved: list[m.ScheduleVariant] = []
+    saved: list[m.ScheduleVariant] | None = None
     status, message = R.FAILED, ""
     diagnosis: dict[str, Any] = {}
     interrupted = False
+    active = m.SolveRun.objects.filter(pk=run.pk, status=R.RUNNING)
     with _Reporter(run.pk, run.variants_requested, echo) as rep:
         try:
             snapshot = run.input_snapshot
@@ -288,39 +289,52 @@ def execute(
                 f"Старт: {run.variants_requested} вар. × {run.time_limit_s:.0f} с, ядер {run.workers}, "
                 f"пресет «{params.profile.name}»" + (f", пересборка от «{run.reference}»" if run.reference else "")
             )
-            result, saved = run_and_save(
-                run.semester, params, name_prefix=run.name_prefix, user=run.created_by, progress=rep.progress, run=run
-            )
+            problem, result = solve_problem(run.semester, params, progress=rep.progress, run=run)
+            diagnosis = report(result, run.time_limit_s)
+            # Решатель работает вне транзакции. Условное обновление захватывает строку
+            # до фиксации всего пакета и не даёт опоздавшему обработчику оживить запуск.
+            with transaction.atomic():
+                if not active.update(heartbeat_at=timezone.now()):
+                    run.refresh_from_db()
+                    return None, []
+                batch = save_result(
+                    run.semester, params, problem, result, name_prefix=run.name_prefix, user=run.created_by, run=run
+                )
+                if batch:
+                    status = R.CANCELLED if result.stopped else R.DONE
+                    message = f"Сохранено вариантов: {len(batch)} из {run.variants_requested}."
+                    if result.stopped:
+                        message += " Расчёт остановлен досрочно — сохранено найденное к этому моменту."
+                    elif len(batch) < run.variants_requested:
+                        message += " Больше достаточно разных вариантов не нашлось."
+                else:
+                    status = R.CANCELLED if result.status is Status.CANCELLED else R.FAILED
+                    message = "\n".join(result.diagnostics) or f"Расписание не построено ({result.status.value})."
+                rep.log("Итог: " + (message.splitlines() or [""])[0])
+                rep.flush()
+                active.update(
+                    status=status,
+                    message=message,
+                    finished_at=timezone.now(),
+                    solver_status=result.status.value,
+                    diagnosis=diagnosis,
+                    source_digest=run.source_digest,
+                )
+            saved = batch
         except KeyboardInterrupt:  # Ctrl+C вне поиска (во время поиска его перехватывает сам CP-SAT)
             status, message, interrupted = R.CANCELLED, "Прервано в окне расчёта (Ctrl+C).", True
         except ProblemBuildError as e:
             diagnosis = {"kind": "data_error"}
             message = f"Задача не собрана: {e}"
         except Exception as e:
+            status, diagnosis = R.FAILED, {}
             log.exception("Запуск %s упал", run.pk)
             message = f"Внутренняя ошибка решателя: {e}. Подробности — в окне/журнале обработчика расчётов."
-        else:
-            diagnosis = report(result, run.time_limit_s)
-            if saved:
-                status = R.CANCELLED if result.stopped else R.DONE
-                message = f"Сохранено вариантов: {len(saved)} из {run.variants_requested}."
-                if result.stopped:
-                    message += " Расчёт остановлен досрочно — сохранено найденное к этому моменту."
-                elif len(saved) < run.variants_requested:
-                    message += " Больше достаточно разных вариантов не нашлось."
-            else:
-                status = R.CANCELLED if result.status is Status.CANCELLED else R.FAILED
-                message = "\n".join(result.diagnostics) or f"Расписание не построено ({result.status.value})."
-        rep.log("Итог: " + (message.splitlines() or [""])[0])
-    run_qs = m.SolveRun.objects.filter(pk=run.pk)
-    run_qs.update(
-        status=status,
-        message=message,
-        finished_at=timezone.now(),
-        solver_status=result.status.value if result else "",
-        diagnosis=diagnosis,
-        source_digest=run.source_digest,
-    )
+        if saved is None:
+            rep.log("Итог: " + (message.splitlines() or [""])[0])
+    if saved is None:
+        result, saved = None, []
+        active.update(status=status, message=message, finished_at=timezone.now(), diagnosis=diagnosis)
     _trim_log(run.pk)
     run.refresh_from_db()
     if interrupted:
